@@ -1,0 +1,101 @@
+# CP2K Studio
+
+A modern, cross-platform, **Structure-First** graphical desktop workbench for **CP2K** input preparation, hardware-accelerated 3D molecular/crystal & volumetric orbital visualization, and lossless `.inp` generation.
+
+Built with **PySide6 (Qt 6)**, **OpenGL 3.3+**, **VTK**, **ASE**, **NumPy**, and the zero-dependency **cp2k-tools** AST engine.
+
+---
+
+## Highlights
+
+- **Hardware-Accelerated 3D Structure & Volumetric Viewport**
+  - Matte ceramic ball-and-stick, space-filling (CPK), stick, and wireframe rendering with automatic GPU detection (Intel / AMD / NVIDIA) and CPU software raster fallback.
+  - Native **MOLDEN** wavefunction orbital evaluation (4 grid tiers with cubic smooth interpolation + GPU per-pixel Phong translucent dual-lobe rendering) and **Gaussian / CP2K CUBE** isosurface visualization.
+  - Periodic boundary bond completion, supercell display ($1\times 1\times 1$ to $3\times 3\times 3$), interactive bond/angle/dihedral measurement, one-click `&FIXED_ATOMS` constraints, and high-DPI image export (`PNG / JPG / BMP / PDF` with white-margin framing and transparent background support).
+  - Imports and exports `XYZ / EXTXYZ / PDB / GJF / CIF / SDF / MOL2 / VASP POSCAR / XSF / CUBE / MOLDEN / CP2K .inp`.
+- **Multiwfn-Inspired Predefined Templates & Precision Presets**
+  - **9 Calculation Modes**: Single-Point Energy, Geometry Optimization (`GEO_OPT`), Cell Optimization (`CELL_OPT`), Excited States (`TDDFPT`), Transition State Search (`CI-NEB`), Counterpoise (`BSSE`), Ab Initio Molecular Dynamics (`AIMD NVT/CSVR`), Vibrational Frequency (`VIBRATIONAL_ANALYSIS`), and Electronic Structure (`PDOS / MO_CUBES / MO_MOLDEN`).
+  - **4 Precision Tiers**: `Fast`, `Standard`, `Accurate`, and `Ultra` controlling multigrid cutoffs (`CUTOFF`, `REL_CUTOFF`, `NGRIDS`), `EPS_DEFAULT`, inner/outer/history SCF loop counts, and optimization convergence thresholds.
+  - Customizable **Predefined** details dialog with persistent save-overwrite (`~/.cp2k_studio/predefined_templates.json`) and one-click **Restore Factory Defaults**.
+  - **Multiwfn-style `.inp` layout**: `&SUBSYS` (`&CELL` as 3×3 lattice vector matrix `A/B/C`, `&COORD`, `&KIND`) cleanly placed above `&DFT`, automatically preserving existing Project Name, Structure, Basis Sets, Cell, and Fixed Atoms.
+  - **Built-in CP2K Conflict Shield**: automatically resolves known CP2K incompatibilities (`&OT` vs `&DIAGONALIZATION`/`&SMEAR`/`&MIXING`/`MAX_DIIS`/`LINESEARCH`, `&TDDFPT` vs `&SMEAR`/`RKS_TRIPLETS`, periodic `CI-NEB` frame rotation, `VIBRATIONAL_ANALYSIS` `INTENSITIES` → `&MOMENTS`, analytical stress tensor vs `CALCULATE_C9_TERM`, `LDA/PADE` vs DFT-D3, and `MULTIPLICITY` → `UKS`).
+- **Visual Calculation Setup & Official CP2K Parameter Tree**
+  - Curated tabs for **Task & DFT**, **Grid & SCF**, **Motion & Fix**, **Basis & Potential**, **Advanced AST Inspector**, and **All Parameters (CP2K)** with default-omission semantics (default values stay out of `.inp`; non-default edits sync losslessly).
+  - Live syntax highlighting, real-time CP2K 2026 diagnostics, automatic CP2K keyword abbreviations, and full `Ctrl+Z` / `Ctrl+Y` undo/redo.
+- **Extensible Language & Atom Color Packs**
+  - Built-in English UI plus external JSON language packs (includes Simplified Chinese [`language_packs/zh_CN.json`](language_packs/zh_CN.json)) and external atom color packs.
+  - Warm Alabaster Light Theme (default) and Warm Obsidian Dark Theme.
+
+---
+
+## Installation
+
+### Prerequisites
+- Python **3.10+** (tested on Python 3.11 / PySide6 6.12 / VTK 9.7 / ASE 3.29)
+- `cp2k-tools >= 0.1.0`
+
+### Install from source
+
+```bash
+# 1. Create and activate an environment (recommended: Conda or venv)
+conda create -n cp2k_studio python=3.11 -y
+conda activate cp2k_studio
+
+# 2. Install cp2k-tools (if installed from local source)
+# pip install -e /path/to/CP2K_Tools
+
+# 3. Install CP2K Studio in editable mode with dev dependencies
+pip install -e ".[dev]"
+```
+
+---
+
+## Quick Start
+
+```bash
+# Launch CP2K Studio
+cp2k-studio
+
+# Open a CP2K input file, crystal/molecular structure, MOLDEN orbital, or CUBE grid directly
+cp2k-studio path/to/input.inp
+cp2k-studio path/to/structure.cif
+cp2k-studio path/to/orbitals.molden
+cp2k-studio path/to/density.cube
+
+# Launch with Simplified Chinese language pack or dark theme
+cp2k-studio --lang zh_CN
+cp2k-studio --theme dark
+```
+
+---
+
+## Running Tests
+
+```bash
+pytest -v
+```
+
+All 50 unit and headless PySide6 GUI integration tests run cleanly in offscreen mode (`QT_QPA_PLATFORM=offscreen`).
+
+---
+
+## Project Structure
+
+```text
+CP2K_Studio/
+├── src/cp2k_studio/
+│   ├── core/               # Pure-Python AST controller, templates, CP2K schema, structure & volumetric engine
+│   ├── widgets/            # PySide6 UI panels, Predefined dialog, Schema Browser, themes
+│   │   └── viewport/       # Hardware OpenGL / CPU raster 3D structure & isosurface renderer
+│   └── resources/          # Bundled SVG/ICO icons and startup template
+├── language_packs/         # External i18n language packs (e.g. zh_CN.json)
+├── color_packs/            # External atom color pack documentation & drop-in folder
+├── docs/                   # Roadmap and design documentation
+└── tests/                  # Automated unit and GUI smoke tests
+```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

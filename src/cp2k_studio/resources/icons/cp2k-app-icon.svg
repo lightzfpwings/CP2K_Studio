@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="24" y1="16" x2="232" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#246B67"/>
+      <stop offset="100%" stop-color="#143F3D"/>
+    </linearGradient>
+    <linearGradient id="hexFill" x1="128" y1="46" x2="128" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FCFBF8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#7AD1CA" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded squircle app tile (high contrast on both light & dark taskbars) -->
+  <rect x="12" y="12" width="232" height="232" rx="56" fill="url(#bg)"/>
+  <rect x="15" y="15" width="226" height="226" rx="53" stroke="#7AD1CA" stroke-opacity="0.34" stroke-width="6"/>
+
+  <!-- Isometric crystal-cell hexagon -->
+  <polygon points="128,46 199,87 199,169 128,210 57,169 57,87"
+           fill="url(#hexFill)" stroke="#FCFBF8" stroke-width="11" stroke-linejoin="round"/>
+
+  <!-- Internal 3D unit-cell axes -->
+  <line x1="128" y1="46" x2="128" y2="128" stroke="#CFEAE7" stroke-width="9" stroke-linecap="round" stroke-opacity="0.78"/>
+  <line x1="199" y1="169" x2="128" y2="128" stroke="#CFEAE7" stroke-width="9" stroke-linecap="round" stroke-opacity="0.78"/>
+  <line x1="57" y1="169" x2="128" y2="128" stroke="#CFEAE7" stroke-width="9" stroke-linecap="round" stroke-opacity="0.78"/>
+
+  <!-- Subtle back lattice hints -->
+  <line x1="199" y1="87" x2="128" y2="128" stroke="#7AD1CA" stroke-width="5.5" stroke-linecap="round" stroke-opacity="0.35"/>
+  <line x1="57" y1="87" x2="128" y2="128" stroke="#7AD1CA" stroke-width="5.5" stroke-linecap="round" stroke-opacity="0.35"/>
+  <line x1="128" y1="210" x2="128" y2="128" stroke="#7AD1CA" stroke-width="5.5" stroke-linecap="round" stroke-opacity="0.35"/>
+
+  <!-- Central atom + warm amber highlight vertex + corner atoms -->
+  <circle cx="128" cy="128" r="22" fill="#FCFBF8"/>
+  <circle cx="128" cy="128" r="12" fill="#1E5B58"/>
+  <circle cx="128" cy="46" r="16" fill="#E3974A" stroke="#FCFBF8" stroke-width="5"/>
+  <circle cx="199" cy="169" r="14" fill="#7AD1CA" stroke="#FCFBF8" stroke-width="5"/>
+  <circle cx="57" cy="169" r="14" fill="#7AD1CA" stroke="#FCFBF8" stroke-width="5"/>
+</svg>
