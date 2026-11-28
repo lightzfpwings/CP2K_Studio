@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -589,10 +590,17 @@ def default_user_packs_dir() -> Path:
 def default_search_dirs() -> List[Path]:
     """Return ordered directories scanned for external language packs."""
     dirs: List[Path] = []
-    # 1. Adjacent repository / distribution `language_packs/` folder
-    repo_root = Path(__file__).resolve().parents[3]
-    dirs.append(repo_root / "language_packs")
-    # 2. Optional environment variable override (supports os.pathsep-separated paths)
+    # 1. Bundled frozen-app directory (PyInstaller _MEIPASS & executable-adjacent folder)
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            dirs.append(Path(meipass) / "language_packs")
+        dirs.append(Path(sys.executable).resolve().parent / "language_packs")
+    # 2. Adjacent repository / distribution `language_packs/` folder
+    resolved = Path(__file__).resolve()
+    if len(resolved.parents) > 3:
+        dirs.append(resolved.parents[3] / "language_packs")
+    # 3. Optional environment variable override (supports os.pathsep-separated paths)
     env_dirs = os.environ.get("CP2K_STUDIO_LANG_DIR", "").strip()
     if env_dirs:
         for part in env_dirs.split(os.pathsep):

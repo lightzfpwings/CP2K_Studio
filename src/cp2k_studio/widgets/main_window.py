@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from importlib import resources
 from pathlib import Path
+import sys
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -106,7 +107,13 @@ def _install_clean_dock_header(dock: QDockWidget, title: str) -> Tuple[QLabel, Q
 
 
 def load_builtin_template() -> str:
-    """Load the bundled minimal Quickstep template text."""
+    """Load the bundled minimal Quickstep template text (source & PyInstaller frozen-safe)."""
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            frozen_tpl = Path(meipass) / "cp2k_studio" / "resources" / "templates" / "minimal_energy.inp"
+            if frozen_tpl.is_file():
+                return frozen_tpl.read_text(encoding="utf-8")
     tpl = resources.files("cp2k_studio.resources.templates").joinpath("minimal_energy.inp")
     return tpl.read_text(encoding="utf-8")
 

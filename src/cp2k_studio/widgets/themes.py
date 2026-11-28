@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+import sys
 from typing import Literal
 
 from PySide6.QtCore import Qt
@@ -53,7 +54,17 @@ def make_monospace_font(
     return font
 
 
-_ICONS_DIR = Path(__file__).resolve().parents[1] / "resources" / "icons"
+def _resolve_icons_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            cand = Path(meipass) / "cp2k_studio" / "resources" / "icons"
+            if cand.is_dir():
+                return cand
+    return Path(__file__).resolve().parents[1] / "resources" / "icons"
+
+
+_ICONS_DIR = _resolve_icons_dir()
 
 
 @lru_cache(maxsize=64)

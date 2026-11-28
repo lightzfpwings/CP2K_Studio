@@ -23,7 +23,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-    "cp2k-tools>=0.1.0",
+    "cp2k-tools @ git+https://github.com/lightzfpwings/CP2K_Tools.git",
     "PySide6>=6.8.0",
     "ase>=3.23.0",
     "numpy>=2.0.0",
@@ -34,6 +34,9 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
     "pytest-qt>=4.4.0",
+]
+packaging = [
+    "pyinstaller>=6.10.0",
 ]
 # Planned for M3 analysis milestone:
 analysis = [

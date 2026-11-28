@@ -30,22 +30,30 @@ Built with **PySide6 (Qt 6)**, **OpenGL 3.3+**, **VTK**, **ASE**, **NumPy**, and
 
 ## Installation
 
-### Prerequisites
-- Python **3.10+** (tested on Python 3.11 / PySide6 6.12 / VTK 9.7 / ASE 3.29)
-- `cp2k-tools >= 0.1.0`
+### Download Standalone Binaries (No Python Required)
 
-### Install from source
+Pre-built, trimmed native desktop bundles for **Windows**, **macOS**, and **Linux** are published automatically via GitHub Actions on the [Releases](https://github.com/lightzfpwings/CP2K_Studio/releases) page:
+
+- **Windows (x64)**: Download `CP2K_Studio-<version>-windows-x64.zip`, extract, and launch `CP2K_Studio.exe`.
+- **macOS (Apple Silicon arm64)**: Download `CP2K_Studio-<version>-macos-arm64.dmg` and drag `CP2K Studio.app` to Applications.
+- **Linux (x64)**: Download `CP2K_Studio-<version>-linux-x64.AppImage` (`chmod +x` and run) or extract `CP2K_Studio-<version>-linux-x64.tar.gz`.
+
+### Install from source (Python 3.10+)
 
 ```bash
 # 1. Create and activate an environment (recommended: Conda or venv)
 conda create -n cp2k_studio python=3.11 -y
 conda activate cp2k_studio
 
-# 2. Install cp2k-tools (if installed from local source)
-# pip install -e /path/to/CP2K_Tools
-
-# 3. Install CP2K Studio in editable mode with dev dependencies
+# 2. Install CP2K Studio (automatically pulls cp2k-tools from GitHub)
 pip install -e ".[dev]"
+```
+
+### Build a Local Standalone Bundle
+
+```bash
+pip install -e ".[packaging]"
+python packaging/build_release.py --version v0.1.0
 ```
 
 ---

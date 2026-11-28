@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from dataclasses import dataclass, field
 from importlib import metadata
 from pathlib import Path
@@ -228,16 +229,25 @@ def default_user_color_packs_dir() -> Path:
 def default_color_search_dirs() -> List[Path]:
     """Return ordered directories scanned for external atom color packs."""
     dirs: List[Path] = []
-    # 1. Adjacent repository / distribution `color_packs/` folder (user drop-in)
-    repo_root = Path(__file__).resolve().parents[3]
-    dirs.append(repo_root / "color_packs")
-    # 2. Optional environment variable override (os.pathsep-separated paths)
+    # 1. Bundled or executable-adjacent `color_packs/` (supports PyInstaller frozen builds)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        dirs.append(Path(meipass) / "color_packs")
+    if getattr(sys, "frozen", False):
+        dirs.append(Path(sys.executable).resolve().parent / "color_packs")
+    # 2. Adjacent repository / distribution `color_packs/` folder (user drop-in)
+    try:
+        repo_root = Path(__file__).resolve().parents[3]
+        dirs.append(repo_root / "color_packs")
+    except IndexError:
+        pass
+    # 3. Optional environment variable override (os.pathsep-separated paths)
     env_dirs = os.environ.get("CP2K_STUDIO_COLOR_DIR", "").strip()
     if env_dirs:
         for part in env_dirs.split(os.pathsep):
             if part.strip():
                 dirs.append(Path(part.strip()))
-    # 3. User-level extension directory (highest priority)
+    # 4. User-level extension directory (highest priority)
     dirs.append(default_user_color_packs_dir())
 
     seen: set[Path] = set()
