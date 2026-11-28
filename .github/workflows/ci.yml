@@ -19,10 +19,10 @@ jobs:
       - name: Checkout CP2K Studio
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
 
       - name: Install Linux Qt/OpenGL system libraries
@@ -45,6 +45,5 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           PYTHONDONTWRITEBYTECODE: "1"
-          PYTHONFAULTHANDLER: "1"
         run: |
-          python -X faulthandler -m pytest -o addopts="" -v -s -p no:cacheprovider
+          python -X faulthandler -m pytest -o addopts="" -v -p no:cacheprovider
