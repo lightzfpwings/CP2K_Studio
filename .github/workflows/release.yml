@@ -39,15 +39,16 @@ jobs:
           python-version: "3.11"
           cache: "pip"
 
-      - name: Install Linux packaging & Qt libraries
+      - name: Install Linux packaging, Qt & Xvfb libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libegl1 libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 \
+            xvfb libegl1 libgl1 libopengl0 libgl1-mesa-dri libfontconfig1 \
+            fonts-dejavu-core libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
             libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
-            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libdbus-1-3 \
-            file
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libdbus-1-3 file
           curl -fsSL -o /tmp/appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x /tmp/appimagetool
@@ -58,12 +59,23 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,packaging]"
 
-      - name: Run headless tests before packaging
+      - name: Run headless tests before packaging (Linux via Xvfb)
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: xcb
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            python -X faulthandler -m pytest -o addopts="" -v -p no:cacheprovider
+
+      - name: Run headless tests before packaging (Windows / macOS)
+        if: runner.os != 'Linux'
         env:
           QT_QPA_PLATFORM: offscreen
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
-          pytest -q -p no:cacheprovider
+          python -X faulthandler -m pytest -o addopts="" -v -p no:cacheprovider
 
       - name: Resolve release version label
         id: meta
