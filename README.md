@@ -32,11 +32,11 @@ Built with **PySide6 (Qt 6)**, **OpenGL 3.3+**, **VTK**, **ASE**, **NumPy**, and
 
 ### Download Standalone Binaries (No Python Required)
 
-Pre-built, trimmed native desktop bundles for **Windows**, **macOS**, and **Linux** are published automatically via GitHub Actions on the [Releases](https://github.com/lightzfpwings/CP2K_Studio/releases) page:
+Pre-built, completely self-contained native desktop executables (with a curated `Examples/` folder of molecules, crystals, surface slabs, CP2K `.inp` files, and MOLDEN orbitals — zero exposed `.py` files and zero system Python dependency) are published automatically on the [Releases](https://github.com/lightzfpwings/CP2K_Studio/releases) page:
 
-- **Windows (x64)**: Download `CP2K_Studio-<version>-windows-x64.zip`, extract, and launch `CP2K_Studio.exe`.
-- **macOS (Apple Silicon arm64)**: Download `CP2K_Studio-<version>-macos-arm64.dmg` and drag `CP2K Studio.app` to Applications.
-- **Linux (x64)**: Download `CP2K_Studio-<version>-linux-x64.AppImage` (`chmod +x` and run) or extract `CP2K_Studio-<version>-linux-x64.tar.gz`.
+- **Windows (x64)**: Download `CP2K_Studio-<version>-windows-x64.zip`, extract, and launch `CP2K_Studio.exe` directly alongside `Examples/`.
+- **macOS (Apple Silicon arm64)**: Download `CP2K_Studio-<version>-macos-arm64.dmg`, drag `CP2K Studio.app` to Applications, and explore `Examples/`.
+- **Linux (x64)**: Download `CP2K_Studio-<version>-linux-x64.AppImage` (`chmod +x` and run) or extract `CP2K_Studio-<version>-linux-x64.tar.gz` (single `CP2K_Studio` executable + `Examples/`).
 
 ### Install from source (Python 3.10+)
 

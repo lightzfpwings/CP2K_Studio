@@ -324,6 +324,8 @@ def _should_keep_binary(entry) -> bool:
 
 def _should_keep_data(entry) -> bool:
     dest = str(entry[0]).replace("\\", "/").lower()
+    if dest.endswith(".py") or dest.endswith(".pyi"):
+        return False
     for sub in _PRUNE_DATA_SUBSTRINGS:
         if sub in dest:
             return False
@@ -337,36 +339,36 @@ if hasattr(a, "symlinks"):
 
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name="CP2K_Studio",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=False,
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
-    icon=APP_ICON,
-)
-
-coll = COLLECT(
-    exe,
-    a.binaries,
-    a.datas,
-    strip=False,
-    upx=False,
-    upx_exclude=[],
-    name="CP2K_Studio",
-)
-
 if IS_MAC:
+    # macOS .app bundle is already a single drag-and-drop application package;
+    # Apple/PyInstaller recommends onedir inside .app for instant launch & Gatekeeper speed.
+    exe = EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name="CP2K_Studio",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=False,
+        disable_windowed_traceback=False,
+        argv_emulation=False,
+        target_arch=None,
+        codesign_identity=None,
+        entitlements_file=None,
+        icon=APP_ICON,
+    )
+    coll = COLLECT(
+        exe,
+        a.binaries,
+        a.datas,
+        strip=False,
+        upx=False,
+        upx_exclude=[],
+        name="CP2K_Studio",
+    )
     app = BUNDLE(
         coll,
         name="CP2K Studio.app",
@@ -380,4 +382,28 @@ if IS_MAC:
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "12.0",
         },
+    )
+else:
+    # Windows & Linux: produce a single completely self-contained native executable (--onefile)
+    # with zero exposed _internal/ folder and zero loose .py/.dll/.so files.
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name="CP2K_Studio",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        upx_exclude=[],
+        runtime_tmpdir=None,
+        console=False,
+        disable_windowed_traceback=False,
+        argv_emulation=False,
+        target_arch=None,
+        codesign_identity=None,
+        entitlements_file=None,
+        icon=APP_ICON,
     )
