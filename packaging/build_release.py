@@ -94,8 +94,16 @@ def _package_windows(version: str, release_dir: Path) -> Path:
     return out_zip
 
 
+def _clean_broken_symlinks(root: Path) -> None:
+    """Remove any dangling symlinks left behind after pruning unused shared libraries."""
+    for p in list(root.rglob("*")):
+        if p.is_symlink() and not p.exists():
+            p.unlink()
+
+
 def _package_linux(version: str, release_dir: Path) -> list[Path]:
     bundle_dir = ROOT / "dist" / "CP2K_Studio"
+    _clean_broken_symlinks(bundle_dir)
     exe = bundle_dir / "CP2K_Studio"
     _smoke_test_binary(exe)
     artifacts: list[Path] = []
@@ -116,7 +124,7 @@ def _package_linux(version: str, release_dir: Path) -> list[Path]:
             shutil.rmtree(appdir)
         usr_bin = appdir / "usr" / "bin"
         usr_bin.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(bundle_dir, usr_bin / "CP2K_Studio")
+        shutil.copytree(bundle_dir, usr_bin / "CP2K_Studio", symlinks=True)
         shutil.copy2(icon_png, appdir / "cp2k-studio.png")
         (appdir / ".DirIcon").symlink_to("cp2k-studio.png")
         apprun = appdir / "AppRun"

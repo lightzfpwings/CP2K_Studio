@@ -332,6 +332,8 @@ def _should_keep_data(entry) -> bool:
 
 a.binaries = [b for b in a.binaries if _should_keep_binary(b)]
 a.datas = [d for d in a.datas if _should_keep_data(d)]
+if hasattr(a, "symlinks"):
+    a.symlinks = [s for s in a.symlinks if _should_keep_binary(s)]
 
 pyz = PYZ(a.pure)
 
