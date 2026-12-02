@@ -23,7 +23,6 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-    "cp2k-tools @ git+https://github.com/lightzfpwings/CP2K_Tools.git",
     "PySide6>=6.8.0,!=6.12.0",
     "ase>=3.23.0",
     "numpy>=2.0.0",
@@ -44,6 +43,9 @@ analysis = [
     "matplotlib>=3.8.0",
 ]
 
+[project.scripts]
+cp2ktool = "cp2k_studio.tools.cli:main"
+
 [project.gui-scripts]
 cp2k-studio = "cp2k_studio.app:main"
 
@@ -51,7 +53,12 @@ cp2k-studio = "cp2k_studio.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-cp2k_studio = ["resources/templates/*.inp", "resources/icons/*.svg", "resources/icons/*.ico"]
+cp2k_studio = [
+    "resources/templates/*.inp",
+    "resources/icons/*.svg",
+    "resources/icons/*.ico",
+    "tools/defaults/*.ini",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

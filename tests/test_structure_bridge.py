@@ -163,9 +163,9 @@ def test_extract_forcefield_charges_from_cp2k_input() -> None:
 
 
 def test_parse_real_sibling_cof_test_inp() -> None:
-    sample = Path(__file__).resolve().parents[2] / "CP2K_Tools" / "Test.inp"
+    sample = Path(__file__).resolve().parent / "fixtures" / "Test.inp"
     if not sample.is_file():
-        pytest.skip("Sibling CP2K_Tools/Test.inp not available")
+        pytest.skip("Test fixture tests/fixtures/Test.inp not available")
 
     ctrl = DocumentController(CP2KEngine())
     ctrl.open_file(sample)

@@ -16,8 +16,6 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files
-
 ROOT = Path(SPECPATH).resolve().parent
 SRC_DIR = ROOT / "src"
 ICONS_DIR = SRC_DIR / "cp2k_studio" / "resources" / "icons"
@@ -40,16 +38,16 @@ else:
 datas = [
     (str(ICONS_DIR), "cp2k_studio/resources/icons"),
     (str(TEMPLATES_DIR), "cp2k_studio/resources/templates"),
+    (str(SRC_DIR / "cp2k_studio" / "tools" / "defaults"), "cp2k_studio/tools/defaults"),
     (str(ROOT / "language_packs"), "language_packs"),
     (str(ROOT / "color_packs"), "color_packs"),
 ]
-datas += collect_data_files("cp2k_tools")
 
 # Explicitly collect only the VTK modules actually used by cp2k_studio.core.volumetric
 hiddenimports = [
     "cp2k_studio",
     "cp2k_studio.app",
-    "cp2k_tools",
+    "cp2k_studio.tools",
     "PySide6.QtCore",
     "PySide6.QtGui",
     "PySide6.QtWidgets",

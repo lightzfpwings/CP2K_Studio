@@ -261,9 +261,9 @@ def test_double_click_dividers_reset_to_current_window_proportions(qtbot) -> Non
 
 
 def test_open_sibling_cp2k_tools_cof_structure(qtbot) -> None:
-    sample = Path(__file__).resolve().parents[2] / "CP2K_Tools" / "Test.inp"
+    sample = Path(__file__).resolve().parent / "fixtures" / "Test.inp"
     if not sample.is_file():
-        pytest.skip("Sibling CP2K_Tools/Test.inp not available")
+        pytest.skip("Test fixture tests/fixtures/Test.inp not available")
 
     ctrl = DocumentController(CP2KEngine())
     ctrl.open_file(sample)
@@ -1480,7 +1480,7 @@ def test_cp2k_abbreviations_live_conversion_and_toggle(qtbot) -> None:
 
 def test_predefined_multiwfn_templates_and_all_parameters_schema_browser(qtbot) -> None:
     from PySide6.QtWidgets import QComboBox, QDoubleSpinBox
-    from cp2k_tools import CP2KPlugin
+    from cp2k_studio.tools import CP2KPlugin
     from cp2k_studio.core import (
         build_template_document_text,
         list_predefined_templates,

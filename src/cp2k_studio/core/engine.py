@@ -1,4 +1,4 @@
-"""Thin adapter isolating CP2K Studio from direct cp2k_tools internals."""
+"""Thin adapter isolating CP2K Studio from direct cp2k_studio.tools internals."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import difflib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from cp2k_tools import (
+from cp2k_studio.tools import (
     AppliedChange,
     ApplyResult,
     CP2KPlugin,

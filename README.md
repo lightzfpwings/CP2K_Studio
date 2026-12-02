@@ -45,7 +45,7 @@ Pre-built, completely self-contained native desktop executables (with a curated 
 conda create -n cp2k_studio python=3.11 -y
 conda activate cp2k_studio
 
-# 2. Install CP2K Studio (automatically pulls cp2k-tools from GitHub)
+# 2. Install CP2K Studio (includes built-in zero-dependency cp2k_studio.tools & `cp2ktool` CLI)
 pip install -e ".[dev]"
 ```
 
@@ -54,6 +54,10 @@ pip install -e ".[dev]"
 ```bash
 pip install -e ".[packaging]"
 python packaging/build_release.py --version v0.1.0
+
+# Or build standalone zero-dependency `cp2ktool` CLI bundles / pure-Python wheel:
+python scripts/build_cp2ktool_bundle.py          # portable zipapp (cp2ktool + presets.ini)
+python scripts/build_cp2ktool_bundle.py --wheel  # zero-dep cp2k-tools .whl
 ```
 
 ---
@@ -92,14 +96,16 @@ All 50 unit and headless PySide6 GUI integration tests run cleanly in offscreen 
 ```text
 CP2K_Studio/
 ├── src/cp2k_studio/
-│   ├── core/               # Pure-Python AST controller, templates, CP2K schema, structure & volumetric engine
+│   ├── tools/              # Built-in zero-dependency CP2K AST, preprocessor, validator, presets & `cp2ktool` CLI
+│   ├── core/               # Pure-Python controller, templates, CP2K schema, structure & volumetric engine
 │   ├── widgets/            # PySide6 UI panels, Predefined dialog, Schema Browser, themes
 │   │   └── viewport/       # Hardware OpenGL / CPU raster 3D structure & isosurface renderer
 │   └── resources/          # Bundled SVG/ICO icons and startup template
+├── scripts/                # Standalone `cp2ktool` bundle/wheel/Nuitka builder
 ├── language_packs/         # External i18n language packs (e.g. zh_CN.json)
 ├── color_packs/            # External atom color pack documentation & drop-in folder
 ├── docs/                   # Roadmap and design documentation
-└── tests/                  # Automated unit and GUI smoke tests
+└── tests/                  # Automated unit, zero-dep tools tests (`tests/tools/`), and GUI smoke tests
 ```
 
 ---
