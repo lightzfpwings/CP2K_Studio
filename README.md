@@ -53,11 +53,7 @@ pip install -e ".[dev]"
 
 ```bash
 pip install -e ".[packaging]"
-python packaging/build_release.py --version v0.1.0
-
-# Or build standalone zero-dependency `cp2ktool` CLI bundles / pure-Python wheel:
-python scripts/build_cp2ktool_bundle.py          # portable zipapp (cp2ktool + presets.ini)
-python scripts/build_cp2ktool_bundle.py --wheel  # zero-dep cp2k-tools .whl
+python packaging/build_release.py --version v0.2.0
 ```
 
 ---
@@ -87,7 +83,7 @@ cp2k-studio --theme dark
 pytest -v
 ```
 
-All 50 unit and headless PySide6 GUI integration tests run cleanly in offscreen mode (`QT_QPA_PLATFORM=offscreen`).
+All 84 unit and headless PySide6 GUI integration tests run cleanly in offscreen mode (`QT_QPA_PLATFORM=offscreen`).
 
 ---
 
@@ -101,7 +97,6 @@ CP2K_Studio/
 │   ├── widgets/            # PySide6 UI panels, Predefined dialog, Schema Browser, themes
 │   │   └── viewport/       # Hardware OpenGL / CPU raster 3D structure & isosurface renderer
 │   └── resources/          # Bundled SVG/ICO icons and startup template
-├── scripts/                # Standalone `cp2ktool` bundle/wheel/Nuitka builder
 ├── language_packs/         # External i18n language packs (e.g. zh_CN.json)
 ├── color_packs/            # External atom color pack documentation & drop-in folder
 ├── docs/                   # Roadmap and design documentation

@@ -1,8 +1,9 @@
-"""End-to-end CLI and standalone zipapp bundle tests."""
+"""End-to-end CLI tests for the built-in cp2k_studio.tools module."""
 
 from __future__ import annotations
 
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -116,30 +117,19 @@ class TestCliAndBundle(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(dest_ini.is_file())
 
-    def test_portable_zipapp_build_and_execution(self) -> None:
+    def test_module_cli_subprocess_execution(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
-        build_script = repo_root / "scripts" / "build_cp2ktool_bundle.py"
-        res = subprocess.run(
-            [sys.executable, str(build_script)],
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        self.assertIn("[OK] Portable zipapp archive", res.stdout)
-
-        bundle_dir = repo_root / "dist" / "CP2K_Tools_portable"
-        pyz_bin = bundle_dir / "cp2ktool"
-        self.assertTrue(pyz_bin.is_file())
-        self.assertTrue((bundle_dir / "presets.ini").is_file())
-        self.assertEqual({p.name for p in bundle_dir.iterdir()}, {"cp2ktool", "presets.ini"})
+        env = os.environ.copy()
+        src_path = str(repo_root / "src")
+        env["PYTHONPATH"] = src_path + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
 
         with tempfile.TemporaryDirectory() as tmp:
             inp = Path(tmp) / "run.inp"
             inp.write_text(SAMPLE_INP, encoding="utf-8")
             run_res = subprocess.run(
-                [sys.executable, str(pyz_bin), "apply", str(inp), "--diff"],
+                [sys.executable, "-m", "cp2k_studio.tools", "apply", str(inp), "--diff"],
                 cwd=tmp,
+                env=env,
                 capture_output=True,
                 text=True,
                 check=True,
