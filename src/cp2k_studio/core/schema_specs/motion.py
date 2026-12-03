@@ -84,8 +84,8 @@ MOTION_SPECS: Tuple[ParamSpec, ...] = (
         "enum",
         "DIRECT_CELL_OPT",
         options=("DIRECT_CELL_OPT", "GEO_OPT", "MD"),
-        desc_en="Cell optimization coupling scheme (DIRECT_CELL_OPT optimizes atoms & cell simultaneously).",
-        desc_zh="晶胞优化策略（默认 DIRECT_CELL_OPT 同时优化原子与晶胞，GEO_OPT 为内外嵌套优化）。",
+        desc_en="Legacy cell optimization coupling scheme (removed in CP2K 2026.1; CP2K 2026 always uses DIRECT_CELL_OPT).",
+        desc_zh="旧版晶胞优化策略（CP2K 2026.1 已移除，默认始终为 DIRECT_CELL_OPT，无需显式填写）。",
     ),
     ParamSpec(
         "MOTION.CELL_OPT",

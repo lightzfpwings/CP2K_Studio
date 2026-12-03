@@ -78,6 +78,11 @@ class StructureViewportWidget(_ViewportUIMixin, QWidget):
     def backend_name(self) -> str:
         return "opengl_gpu" if (self._use_gl and self._gl_canvas is not None) else "software_raster"
 
+    @property
+    def gpu_shader_active(self) -> bool:
+        """Return True when native GPU GLSL molecular shaders are active."""
+        return bool(self._use_gl and self._gl_canvas is not None and self._gl_canvas.gpu_shader_active)
+
     def set_render_mode(self, mode: RenderMode) -> RenderMode:
         """Switch between Auto GPU (Intel/AMD/NVIDIA), forced OpenGL GPU, and Software CPU Raster."""
         normalized: RenderMode = mode if mode in ("auto", "opengl", "software") else "auto"

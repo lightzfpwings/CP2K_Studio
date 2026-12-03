@@ -25,10 +25,21 @@ def _enum_options(full_path: str, fallback: Tuple[str, ...]) -> List[str]:
 _RUN_TYPES = _enum_options("GLOBAL.RUN_TYPE", ("ENERGY", "ENERGY_FORCE", "GEO_OPT", "CELL_OPT", "MD"))
 _PRINT_LEVELS = _enum_options("GLOBAL.PRINT_LEVEL", ("SILENT", "LOW", "MEDIUM", "HIGH", "DEBUG"))
 _STRESS_MODES = _enum_options("FORCE_EVAL.STRESS_TENSOR", ("NONE", "ANALYTICAL", "NUMERICAL"))
-_FUNCTIONALS = _enum_options(
-    "FORCE_EVAL.DFT.XC.XC_FUNCTIONAL.@PARAM",
-    ("PBE", "revPBE", "PBEsol", "BLYP", "BP", "LDA", "PADE", "PBE0", "B3LYP", "HSE06", "OLYP", "TPSS", "SCAN"),
-)
+_FUNCTIONALS = [
+    "PBE",
+    "revPBE",
+    "PBEsol",
+    "BLYP",
+    "BP",
+    "LDA",
+    "PADE",
+    "PBE0",
+    "B3LYP",
+    "OLYP",
+    "TPSS",
+    "HCTH120",
+    "BEEFVDW",
+]
 _DISPERSIONS = ["None", *_enum_options("FORCE_EVAL.DFT.XC.VDW_POTENTIAL.PAIR_POTENTIAL.TYPE", ("DFTD2", "DFTD3", "DFTD3(BJ)", "DFTD4"))]
 _POISSON_SOLVERS = _enum_options("FORCE_EVAL.DFT.POISSON.POISSON_SOLVER", ("PERIODIC", "ANALYTIC", "MT", "MULTIPOLE", "WAVELET", "IMPLICIT"))
 _POISSON_PERIODIC = _enum_options("FORCE_EVAL.DFT.POISSON.PERIODIC", ("XYZ", "XY", "XZ", "YZ", "X", "Y", "Z", "NONE"))
@@ -145,7 +156,13 @@ def _detect_xc_functional(doc: Optional[Document]) -> str:
     if xcf is None:
         return "PBE"
     if xcf.param and xcf.param.strip():
-        return xcf.param.strip().upper()
+        raw = xcf.param.strip().upper()
+        if raw == "REVPBE":
+            return "revPBE"
+        if raw == "PBESOL":
+            return "PBEsol"
+        if raw not in ("NO_SHORTCUT", "NONE"):
+            return raw
     pbe = xcf.find_section("PBE")
     if pbe is not None:
         param = (pbe.get_value("PARAMETRIZATION") or "").strip().upper()
@@ -154,6 +171,10 @@ def _detect_xc_functional(doc: Optional[Document]) -> str:
         if param == "PBESOL":
             return "PBEsol"
         return "PBE"
+    for libxc in xcf.iter_sections("LIBXC"):
+        lfunc = (libxc.get_value("FUNCTIONAL") or "").strip().upper()
+        if "SCAN" in lfunc:
+            return "SCAN"
     for name in ("BLYP", "BP", "LDA", "PADE", "PBE0", "B3LYP", "HSE06", "SCAN", "OLYP", "TPSS", "HCTH120"):
         if xcf.find_section(name) is not None:
             return name

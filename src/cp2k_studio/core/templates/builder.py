@@ -33,12 +33,12 @@ def build_factory_mode_text(
         raise ValueError(f"Unknown CP2K template id: {template_id}")
 
     has_live_struct = preserve_structure and current_structure is not None and current_structure.natoms > 0
-    non_periodic = bool(
-        has_live_struct
-        and current_structure is not None
-        and current_structure.has_cell
-        and not any(current_structure.pbc)
-    )
+    if has_live_struct and current_structure is not None and current_structure.has_cell:
+        cell_periodic = "".join(ax for ax, flag in zip("XYZ", current_structure.pbc) if flag) or "NONE"
+    else:
+        cell_periodic = "XYZ"
+    non_periodic = cell_periodic == "NONE"
+    poisson_periodic = cell_periodic if cell_periodic != "XYZ" else None
     proj = (project_name or "").strip() or f"cp2k_{template_id}"
 
     if template_id == "energy":
@@ -52,7 +52,7 @@ def build_factory_mode_text(
 &FORCE_EVAL
   METHOD Quickstep
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_none=non_periodic)}
+{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_periodic=poisson_periodic)}
 &END FORCE_EVAL
 """
     if template_id == "geo_opt":
@@ -66,7 +66,7 @@ def build_factory_mode_text(
 &FORCE_EVAL
   METHOD Quickstep
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_none=non_periodic, extrapolation_order=3)}
+{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_periodic=poisson_periodic, extrapolation_order=3)}
 &END FORCE_EVAL
 
 &MOTION
@@ -87,7 +87,8 @@ def build_factory_mode_text(
 &END MOTION
 """
     if template_id == "cell_opt":
-        # Note: STRESS_TENSOR ANALYTICAL conflicts with DFT-D3 CALCULATE_C9_TERM TRUE -> omit C9 option
+        # Note: STRESS_TENSOR ANALYTICAL conflicts with DFT-D3 CALCULATE_C9_TERM TRUE -> omit C9 option.
+        # CP2K 2026.1 removed MOTION/CELL_OPT/TYPE (CELL_OPT now always uses DIRECT_CELL_OPT).
         return f"""&GLOBAL
   PROJECT {proj}
   RUN_TYPE CELL_OPT
@@ -99,7 +100,7 @@ def build_factory_mode_text(
   METHOD Quickstep
   STRESS_TENSOR ANALYTICAL
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_none=False, include_c9_option=False, extrapolation_order=3)}
+{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_periodic=None, include_c9_option=False, extrapolation_order=3)}
   &PRINT
     &STRESS_TENSOR ON
     &END STRESS_TENSOR
@@ -108,7 +109,6 @@ def build_factory_mode_text(
 
 &MOTION
   &CELL_OPT
-    TYPE DIRECT_CELL_OPT
     OPTIMIZER BFGS
     MAX_ITER 200
     EXTERNAL_PRESSURE 0.0
@@ -139,7 +139,7 @@ def build_factory_mode_text(
 &FORCE_EVAL
   METHOD Quickstep
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=128, use_diag=True, use_smear=False, poisson_none=non_periodic, print_molden_only=True)}
+{_dft_block(eps_scf="1.0E-6", max_scf=128, use_diag=True, use_smear=False, poisson_periodic=poisson_periodic, print_molden_only=True)}
   &PROPERTIES
     &TDDFPT
       KERNEL FULL
@@ -164,7 +164,7 @@ def build_factory_mode_text(
 &FORCE_EVAL
   METHOD Quickstep
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_none=non_periodic, extrapolation_order=3)}
+{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_periodic=poisson_periodic, extrapolation_order=3)}
 &END FORCE_EVAL
 
 &MOTION
@@ -197,6 +197,7 @@ def build_factory_mode_text(
 """
     if template_id == "bsse":
         frag1, frag2 = _detect_bsse_fragments(current_structure if has_live_struct else None)
+        bsse_poisson = "NONE" if (non_periodic or not has_live_struct) else poisson_periodic
         return f"""&GLOBAL
   PROJECT {proj}
   RUN_TYPE BSSE
@@ -215,7 +216,7 @@ def build_factory_mode_text(
     &END FRAGMENT
   &END BSSE
 {_DEFAULT_DIMER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_none=(non_periodic or not has_live_struct))}
+{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_periodic=bsse_poisson)}
 &END FORCE_EVAL
 """
     if template_id == "md_nvt":
@@ -229,7 +230,7 @@ def build_factory_mode_text(
 &FORCE_EVAL
   METHOD Quickstep
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_none=non_periodic, extrapolation_order=3)}
+{_dft_block(eps_scf="1.0E-6", max_scf=25, poisson_periodic=poisson_periodic, extrapolation_order=3)}
 &END FORCE_EVAL
 
 &MOTION
@@ -253,7 +254,7 @@ def build_factory_mode_text(
 &END MOTION
 """
     if template_id == "freq_vib":
-        fully_per = "FALSE" if non_periodic else "TRUE"
+        fully_per = "TRUE" if cell_periodic == "XYZ" else "FALSE"
         return f"""&GLOBAL
   PROJECT {proj}
   RUN_TYPE VIBRATIONAL_ANALYSIS
@@ -264,12 +265,13 @@ def build_factory_mode_text(
 &FORCE_EVAL
   METHOD Quickstep
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-7", max_scf=30, poisson_none=non_periodic, print_moments=True)}
+{_dft_block(eps_scf="1.0E-7", max_scf=30, poisson_periodic=poisson_periodic, print_moments=True)}
 &END FORCE_EVAL
 
 &VIBRATIONAL_ANALYSIS
   DX 0.01
-  NPROC_REP 1
+  NPROC_REP 4
+  PROC_DIST_TYPE BLOCKED
   FULLY_PERIODIC {fully_per}
   INTENSITIES TRUE
   THERMOCHEMISTRY TRUE
@@ -293,7 +295,7 @@ def build_factory_mode_text(
 &FORCE_EVAL
   METHOD Quickstep
 {_DEFAULT_WATER_SUBSYS}
-{_dft_block(eps_scf="1.0E-6", max_scf=128, use_diag=True, use_smear=True, poisson_none=non_periodic, print_analysis=True)}
+{_dft_block(eps_scf="1.0E-6", max_scf=128, use_diag=True, use_smear=True, poisson_periodic=poisson_periodic, print_analysis=True)}
 &END FORCE_EVAL
 """
 

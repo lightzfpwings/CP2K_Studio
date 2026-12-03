@@ -128,6 +128,8 @@ def sanitize_cp2k_template_conflicts(
         axes = "".join(ax for ax, flag in zip("XYZ", structure.pbc) if flag)
         cell_periodic = axes or "NONE"
     is_non_periodic = cell_periodic == "NONE"
+    is_partial_periodic = cell_periodic in ("X", "Y", "Z", "XY", "XZ", "YZ")
+    is_3d_periodic = not is_non_periodic and not is_partial_periodic
 
     dft = fe.find_section("DFT")
     if dft is not None:
@@ -175,7 +177,43 @@ def sanitize_cp2k_template_conflicts(
         xc = dft.find_section("XC")
         if xc is not None:
             xc_func = xc.find_section("XC_FUNCTIONAL")
-            xc_name = (xc_func.param or "").strip().upper() if xc_func is not None else ""
+            xc_name = ""
+            xc_display = ""
+            if xc_func is not None:
+                raw_xc_param = (xc_func.param or "").strip()
+                raw_xc_upper = raw_xc_param.upper()
+                # Normalize invalid CP2K shortcuts (revPBE / PBEsol) into valid nested &PBE/PARAMETRIZATION
+                if raw_xc_upper in ("REVPBE", "PBESOL"):
+                    xc_func.param = None
+                    set_param(
+                        doc,
+                        "FORCE_EVAL.DFT.XC.XC_FUNCTIONAL.PBE.PARAMETRIZATION",
+                        raw_xc_upper,
+                        create_missing=True,
+                        source="studio",
+                    )
+                    xc_name = raw_xc_upper
+                    xc_display = "revPBE" if raw_xc_upper == "REVPBE" else "PBEsol"
+                elif raw_xc_upper and raw_xc_upper not in ("NO_SHORTCUT", "NONE"):
+                    xc_name = raw_xc_upper
+                    xc_display = raw_xc_param
+                else:
+                    pbe_sec = xc_func.find_section("PBE")
+                    if pbe_sec is not None:
+                        pbe_param = (pbe_sec.get_value("PARAMETRIZATION") or "ORIG").strip().upper()
+                        if pbe_param == "REVPBE":
+                            xc_name, xc_display = "REVPBE", "revPBE"
+                        elif pbe_param == "PBESOL":
+                            xc_name, xc_display = "PBESOL", "PBEsol"
+                        else:
+                            xc_name, xc_display = "PBE", "PBE"
+                    else:
+                        for libxc_sec in xc_func.iter_sections("LIBXC"):
+                            lfunc = (libxc_sec.get_value("FUNCTIONAL") or "").strip().upper()
+                            if "SCAN" in lfunc:
+                                xc_name, xc_display = "SCAN", "SCAN"
+                                break
+
             vdw = xc.find_section("VDW_POTENTIAL")
             if vdw is not None:
                 pot_type = (vdw.get_value("POTENTIAL_TYPE") or "").strip().upper()
@@ -203,24 +241,24 @@ def sanitize_cp2k_template_conflicts(
                                 )
                         if xc_name in _D3_COMPATIBLE_FUNCTIONALS and pair.get_value("REFERENCE_FUNCTIONAL"):
                             ref_raw = (pair.get_value("REFERENCE_FUNCTIONAL") or "").strip().upper()
-                            if ref_raw not in _D3_COMPATIBLE_FUNCTIONALS:
+                            if ref_raw != xc_name:
                                 set_param(
                                     doc,
                                     "FORCE_EVAL.DFT.XC.VDW_POTENTIAL.PAIR_POTENTIAL.REFERENCE_FUNCTIONAL",
-                                    xc_func.param.strip() if xc_func and xc_func.param else "PBE",
+                                    xc_display or "PBE",
                                     create_missing=False,
                                     source="studio",
                                 )
 
-        # 5. Cell periodicity vs Poisson solver & analytical stress tensor
+        # 5. Cell periodicity vs Poisson solver (0D NONE, 1D/2D partial e.g. XY slab, 3D XYZ bulk)
         poisson = dft.find_section("POISSON")
-        if is_non_periodic:
+        if is_non_periodic or is_partial_periodic:
             if run_type != "CELL_OPT":
                 if poisson is None:
-                    set_param(doc, "FORCE_EVAL.DFT.POISSON.PERIODIC", "NONE", create_missing=True, source="studio")
+                    set_param(doc, "FORCE_EVAL.DFT.POISSON.PERIODIC", cell_periodic, create_missing=True, source="studio")
                     set_param(doc, "FORCE_EVAL.DFT.POISSON.POISSON_SOLVER", "MT", create_missing=True, source="studio")
                 else:
-                    set_param(doc, "FORCE_EVAL.DFT.POISSON.PERIODIC", "NONE", create_missing=True, source="studio")
+                    set_param(doc, "FORCE_EVAL.DFT.POISSON.PERIODIC", cell_periodic, create_missing=True, source="studio")
                     sol = (poisson.get_value("POISSON_SOLVER") or "").strip().upper()
                     if sol in ("", "PERIODIC"):
                         set_param(doc, "FORCE_EVAL.DFT.POISSON.POISSON_SOLVER", "MT", create_missing=True, source="studio")
@@ -244,7 +282,7 @@ def sanitize_cp2k_template_conflicts(
     if vib is not None and dft is not None:
         int_raw = (vib.get_value("INTENSITIES") or "FALSE").strip().upper()
         if int_raw in ("T", "TRUE", ".TRUE.", "YES", "ON", "1"):
-            mom_per = "FALSE" if is_non_periodic else "TRUE"
+            mom_per = "TRUE" if is_3d_periodic else "FALSE"
             set_param(
                 doc,
                 "FORCE_EVAL.DFT.PRINT.MOMENTS.PERIODIC",
@@ -253,8 +291,21 @@ def sanitize_cp2k_template_conflicts(
                 source="studio",
             )
 
-    # 8. Periodic CI-NEB (&MOTION/&BAND): ROTATE_FRAMES and ALIGN_FRAMES break periodic boundary conditions
+    # Prune completely empty &FORCE_EVAL/&DFT/&PRINT section
+    if dft is not None:
+        dft_print = dft.find_section("PRINT")
+        if dft_print is not None and not any(
+            isinstance(ch, (SectionNode, KeyValueNode)) for ch in dft_print.children
+        ):
+            dft.children = [ch for ch in dft.children if ch is not dft_print]
+
+    # 8. Strip CP2K 2026.1 removed MOTION/CELL_OPT/TYPE and enforce periodic CI-NEB flags
     motion = doc.find_section("MOTION")
+    cell_opt = motion.find_section("CELL_OPT") if motion is not None else None
+    if cell_opt is not None:
+        cell_opt.children = [
+            ch for ch in cell_opt.children if not (isinstance(ch, KeyValueNode) and ch.canonical_key == "TYPE")
+        ]
     band = motion.find_section("BAND") if motion is not None else None
     if band is not None and not is_non_periodic:
         set_param(doc, "MOTION.BAND.ROTATE_FRAMES", "FALSE", create_missing=False, source="studio")

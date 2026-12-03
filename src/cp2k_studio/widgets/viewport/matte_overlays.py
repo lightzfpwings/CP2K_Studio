@@ -7,7 +7,7 @@ from typing import List, Tuple
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
 
 from cp2k_studio.core.i18n import tr
 from cp2k_studio.core.structure_bridge import measure_angle, measure_dihedral, measure_distance
@@ -217,9 +217,34 @@ class _MatteOverlaysMixin:
         *,
         canvas_size: Optional[Tuple[float, float]] = None,
         include_selection: bool = True,
+        draw_hover_halo: bool = False,
     ) -> None:
         st = self._structure
+        active_mol = (self._mol_drag_set or self._alt_hover_mol) if include_selection else set()
+        active_selected = self._selected if include_selection else []
+        show_hover = draw_hover_halo and include_selection and self._hover_idx is not None
+        if (
+            not st.fixed_indices
+            and not active_mol
+            and not active_selected
+            and not self._show_labels
+            and not show_hover
+        ):
+            return
+
         by_idx = {idx: (sx, sy, sr) for idx, sx, sy, _, sr in self._projected_primary}
+
+        if show_hover and self._hover_idx in by_idx:
+            sx, sy, sr = by_idx[self._hover_idx]
+            outer = sr + 8.0
+            halo = QRadialGradient(QPointF(sx, sy), outer)
+            halo.setColorAt(max(0.0, (sr - 0.5) / outer), QColor(30, 91, 88, 0))
+            halo.setColorAt(min(1.0, (sr + 0.6) / outer), QColor(30, 91, 88, 175))
+            halo.setColorAt(min(1.0, (sr + 3.4) / outer), QColor(90, 175, 169, 125))
+            halo.setColorAt(1.0, QColor(90, 175, 169, 0))
+            painter.setBrush(halo)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(QPointF(sx, sy), outer, outer)
 
         if st.fixed_indices:
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -229,7 +254,6 @@ class _MatteOverlaysMixin:
                     sx, sy, sr = by_idx[idx]
                     painter.drawEllipse(QPointF(sx, sy), sr + 3.4, sr + 3.4)
 
-        active_mol = (self._mol_drag_set or self._alt_hover_mol) if include_selection else set()
         if active_mol:
             mol_pen_color = QColor(accent)
             mol_pen_color.setAlpha(220 if self._mol_drag_set else 155)
@@ -246,6 +270,9 @@ class _MatteOverlaysMixin:
                     sx, sy, sr = by_idx[idx]
                     painter.drawEllipse(QPointF(sx, sy), sr + 5.6, sr + 5.6)
 
+        if not active_selected and not self._show_labels:
+            return
+
         placed_rects: List[QRectF] = []
         painter.setFont(self._mono_font)
         fm = painter.fontMetrics()
@@ -259,7 +286,6 @@ class _MatteOverlaysMixin:
             return (-r <= x <= cw + r) and (-r <= y <= ch + r)
 
         # 1. Selected atom rings + smart obstacle-avoiding transparent labels (highest priority)
-        active_selected = self._selected if include_selection else []
         if active_selected:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(accent, 2.2))

@@ -373,9 +373,13 @@ class _MainWindowMenusMixin:
 
     def _init_statusbar(self) -> None:
         self.status_diag_label = QLabel(tr("status.ready"), self)
+        self.status_gpu_label = QLabel(self)
+        self.status_gpu_label.setContentsMargins(0, 0, 10, 0)
         self.status_schema_label = QLabel(tr("status.schema_builtin"), self)
+        self.status_schema_label.setContentsMargins(0, 0, 10, 0)
         self.status_version_label = QLabel(f"CP2K Studio v{__version__}", self)
         self.statusBar().addWidget(self.status_diag_label, 1)
+        self.statusBar().addPermanentWidget(self.status_gpu_label)
         self.statusBar().addPermanentWidget(self.status_schema_label)
         self.statusBar().addPermanentWidget(self.status_version_label)
         self.statusBar().messageChanged.connect(

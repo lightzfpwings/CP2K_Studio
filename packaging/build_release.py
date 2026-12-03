@@ -227,7 +227,7 @@ def _package_macos(version: str, release_dir: Path) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build & package CP2K Studio release bundle.")
-    parser.add_argument("--version", default="v0.1.0", help="Release tag/version label (e.g. v0.1.0).")
+    parser.add_argument("--version", default="v0.2.0", help="Release tag/version label (e.g. v0.2.0).")
     parser.add_argument(
         "--output-dir",
         default=str(ROOT / "release_artifacts"),

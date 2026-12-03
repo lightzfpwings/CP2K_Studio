@@ -404,9 +404,17 @@ class _OptionsSyncApplyMixin:
         if max_f:
             sets.append((f"MOTION.{block}.MAX_FORCE", max_f))
         if block == "CELL_OPT":
-            sets.append(("MOTION.CELL_OPT.TYPE", self.cb_cell_opt_type.currentText()))
+            co_type = self.cb_cell_opt_type.currentText().strip().upper()
+            deletes: List[str] = []
+            if co_type == "DIRECT_CELL_OPT":
+                # CP2K 2026.1 removed MOTION/CELL_OPT/TYPE (always DIRECT_CELL_OPT)
+                deletes.append("MOTION.CELL_OPT.TYPE")
+            else:
+                sets.append(("MOTION.CELL_OPT.TYPE", co_type))
             sets.append(("MOTION.CELL_OPT.KEEP_ANGLES", "T" if self.chk_keep_angles.isChecked() else "F"))
             sets.append(("MOTION.CELL_OPT.KEEP_SYMMETRY", "T" if self.chk_keep_sym.isChecked() else "F"))
+            self.controller.apply_batch_parameters(sets, deletes, description=f"Update {block}")
+            return
         self.controller.apply_batch_parameters(sets, (), description=f"Update {block}")
 
     def _apply_md(self) -> None:

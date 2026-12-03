@@ -375,8 +375,8 @@ if IS_MAC:
         info_plist={
             "CFBundleName": "CP2K Studio",
             "CFBundleDisplayName": "CP2K Studio",
-            "CFBundleShortVersionString": "0.1.0",
-            "CFBundleVersion": "0.1.0",
+            "CFBundleShortVersionString": "0.2.0",
+            "CFBundleVersion": "0.2.0",
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "12.0",
         },

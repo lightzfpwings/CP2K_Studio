@@ -114,6 +114,70 @@ class TestValidator(unittest.TestCase):
             self.assertIn("SCH001", codes)
             self.assertIn("SCH002", codes)
 
+    def test_xc_functional_shortcut_enum_validation(self) -> None:
+        for bad_xc in ("revPBE", "PBEsol", "SCAN", "HSE06"):
+            src = (
+                "&GLOBAL\n  RUN_TYPE ENERGY\n&END GLOBAL\n"
+                "&FORCE_EVAL\n  METHOD QS\n  &DFT\n    &XC\n"
+                f"      &XC_FUNCTIONAL {bad_xc}\n      &END XC_FUNCTIONAL\n"
+                "    &END XC\n  &END DFT\n&END FORCE_EVAL\n"
+            )
+            diags, _, _ = validate_text(src)
+            sem012 = [d for d in diags if d.code == "SEM012" and d.severity == "error"]
+            self.assertTrue(sem012, f"Expected SEM012 error for invalid &XC_FUNCTIONAL {bad_xc}")
+
+        valid_revpbe = (
+            "&GLOBAL\n  RUN_TYPE ENERGY\n&END GLOBAL\n"
+            "&FORCE_EVAL\n  METHOD QS\n  &DFT\n    &XC\n"
+            "      &XC_FUNCTIONAL\n        &PBE\n          PARAMETRIZATION REVPBE\n        &END PBE\n"
+            "      &END XC_FUNCTIONAL\n"
+            "    &END XC\n  &END DFT\n&END FORCE_EVAL\n"
+        )
+        diags, _, _ = validate_text(valid_revpbe)
+        self.assertEqual([d for d in diags if d.code == "SEM012"], [])
+
+    def test_partial_periodicity_poisson_validation(self) -> None:
+        missing_poisson = (
+            "&GLOBAL\n  RUN_TYPE ENERGY\n&END GLOBAL\n"
+            "&FORCE_EVAL\n  METHOD QS\n"
+            "  &SUBSYS\n    &CELL\n      ABC 16.0 16.0 36.0\n      PERIODIC XY\n    &END CELL\n  &END SUBSYS\n"
+            "  &DFT\n  &END DFT\n&END FORCE_EVAL\n"
+        )
+        diags, _, _ = validate_text(missing_poisson)
+        self.assertIn("SEM013", {d.code for d in diags})
+
+        matching_xy = (
+            "&GLOBAL\n  RUN_TYPE ENERGY\n&END GLOBAL\n"
+            "&FORCE_EVAL\n  METHOD QS\n"
+            "  &SUBSYS\n    &CELL\n      ABC 16.0 16.0 36.0\n      PERIODIC XY\n    &END CELL\n  &END SUBSYS\n"
+            "  &DFT\n    &POISSON\n      PERIODIC XY\n      POISSON_SOLVER MT\n    &END POISSON\n"
+            "  &END DFT\n&END FORCE_EVAL\n"
+        )
+        diags2, _, _ = validate_text(matching_xy)
+        self.assertNotIn("SEM013", {d.code for d in diags2})
+
+    def test_vib_nproc_rep_large_system_warning_and_config_profiles_prop(self) -> None:
+        from cp2k_studio.tools import load_presets
+
+        cfg = load_presets(no_default_discovery=True)
+        self.assertEqual(cfg.profiles, cfg.list_profiles())
+        self.assertEqual(cfg.tasks, cfg.list_tasks())
+        self.assertEqual(cfg.solvers, cfg.list_solvers())
+
+        coords = "\n".join(f"      C  {i * 0.2:.2f} 0.0 0.0" for i in range(64))
+        src_bad = (
+            "&GLOBAL\n  RUN_TYPE VIBRATIONAL_ANALYSIS\n&END GLOBAL\n"
+            "&FORCE_EVAL\n  METHOD QS\n"
+            f"  &SUBSYS\n    &COORD\n{coords}\n    &END COORD\n    &KIND C\n      BASIS_SET DZVP\n    &END KIND\n  &END SUBSYS\n"
+            "  &DFT\n  &END DFT\n&END FORCE_EVAL\n"
+            "&VIBRATIONAL_ANALYSIS\n  NPROC_REP 1\n&END VIBRATIONAL_ANALYSIS\n"
+        )
+        diags, _, _ = validate_text(src_bad)
+        self.assertIn("SEM014", {d.code for d in diags})
+
+        diags_ok, _, _ = validate_text(src_bad.replace("NPROC_REP 1", "NPROC_REP 4"))
+        self.assertNotIn("SEM014", {d.code for d in diags_ok})
+
 
 if __name__ == "__main__":
     unittest.main()

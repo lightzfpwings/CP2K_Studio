@@ -22,6 +22,27 @@ REMOVED_VALUES_BY_PATH: Dict[Tuple[str, ...], Dict[str, str]] = {
     }
 }
 
+# Official CP2K &XC_FUNCTIONAL SECTION_PARAMETERS enum shortcuts.
+# Parametrizations such as revPBE / PBEsol and functionals such as SCAN / HSE06
+# are NOT valid SECTION_PARAMETERS shortcuts and cause CP2K to abort on startup.
+VALID_XC_FUNCTIONAL_SHORTCUTS: Set[str] = {
+    "B3LYP",
+    "BEEFVDW",
+    "BLYP",
+    "BP",
+    "HCTH120",
+    "LDA",
+    "NO_SHORTCUT",
+    "NONE",
+    "OLYP",
+    "PADE",
+    "PBE",
+    "PBE0",
+    "TPSS",
+}
+
+_NON_3D_PERIODIC_VALUES: Set[str] = {"NONE", "X", "Y", "Z", "XY", "XZ", "YZ"}
+
 
 def _try_float(val: Optional[str]) -> Optional[float]:
     if not val:
@@ -191,6 +212,73 @@ def _validate_force_eval(fe: SectionNode, run_type: str, task: str, diags: List[
     if dft is None:
         return
 
+    # Validate &XC_FUNCTIONAL section parameter enum (prevents runtime CP2K enumeration abort)
+    xc_sec = dft.find_section("XC")
+    xcf_sec = xc_sec.find_section("XC_FUNCTIONAL") if xc_sec is not None else None
+    if xcf_sec is not None and xcf_sec.param and xcf_sec.param.strip():
+        raw_param = xcf_sec.param.strip().split()[0]
+        tok_upper = raw_param.upper()
+        if not tok_upper.startswith("$") and tok_upper not in VALID_XC_FUNCTIONAL_SHORTCUTS:
+            if tok_upper in ("REVPBE", "PBESOL"):
+                hint = f"use nested '&PBE / PARAMETRIZATION {tok_upper}' inside &XC_FUNCTIONAL"
+            elif tok_upper == "SCAN":
+                hint = "use nested '&LIBXC' (MGGA_X_SCAN + MGGA_C_SCAN) inside &XC_FUNCTIONAL"
+            elif tok_upper == "HSE06":
+                hint = "use '&XWPBE' + '&PBE' with '&HF' screened exchange instead of a shortcut"
+            else:
+                hint = "not a valid CP2K XC_FUNCTIONAL SECTION_PARAMETERS enum value"
+            diags.append(
+                Diagnostic(
+                    "error",
+                    "SEM012",
+                    f"Invalid &XC_FUNCTIONAL shortcut '{raw_param}' ({hint})",
+                    xcf_sec.file_path,
+                    xcf_sec.line,
+                )
+            )
+
+    # Validate &CELL PERIODIC vs &DFT/&POISSON consistency for 0D/1D/2D systems
+    cell_sec = subsys.find_section("CELL") if subsys is not None else None
+    if cell_sec is not None:
+        cell_per_raw = (cell_sec.get_value("PERIODIC") or "XYZ").strip().split()[0].upper()
+        if not cell_per_raw.startswith("$") and cell_per_raw in _NON_3D_PERIODIC_VALUES:
+            poisson_sec = dft.find_section("POISSON")
+            if poisson_sec is None:
+                diags.append(
+                    Diagnostic(
+                        "warning",
+                        "SEM013",
+                        f"&CELL PERIODIC is '{cell_per_raw}' but &DFT/&POISSON is missing "
+                        f"(CP2K defaults to 3D XYZ; add &POISSON with PERIODIC {cell_per_raw} and e.g. POISSON_SOLVER MT)",
+                        cell_sec.file_path,
+                        cell_sec.line,
+                    )
+                )
+            else:
+                p_per = (poisson_sec.get_value("PERIODIC") or "XYZ").strip().split()[0].upper()
+                p_sol = (poisson_sec.get_value("POISSON_SOLVER") or "PERIODIC").strip().split()[0].upper()
+                if not p_per.startswith("$") and p_per != cell_per_raw:
+                    diags.append(
+                        Diagnostic(
+                            "warning",
+                            "SEM013",
+                            f"&POISSON PERIODIC '{p_per}' does not match &CELL PERIODIC '{cell_per_raw}'",
+                            poisson_sec.file_path,
+                            poisson_sec.line,
+                        )
+                    )
+                elif not p_sol.startswith("$") and p_sol == "PERIODIC":
+                    diags.append(
+                        Diagnostic(
+                            "warning",
+                            "SEM013",
+                            f"POISSON_SOLVER PERIODIC requires 3D periodicity, incompatible with PERIODIC {cell_per_raw} "
+                            "(use e.g. MT, ANALYTIC, or WAVELET)",
+                            poisson_sec.file_path,
+                            poisson_sec.line,
+                        )
+                    )
+
     kpoints_on = _is_section_enabled(dft.find_section("KPOINTS"))
     dft_print = dft.find_section("PRINT")
     molden_sec = dft_print.find_section("MO_MOLDEN") if dft_print else None
@@ -340,6 +428,34 @@ def validate_document(doc: Document, schema: Optional[CP2KXmlSchema] = None) -> 
 
     for fe in force_evals:
         _validate_force_eval(fe, det.run_type, det.task, diagnostics)
+
+    # Warn if VIBRATIONAL_ANALYSIS explicitly sets NPROC_REP=1 on large systems (>= 60 atoms)
+    vib_sec = doc.find_section("VIBRATIONAL_ANALYSIS")
+    if vib_sec is not None:
+        nproc_rep = _try_int(vib_sec.get_value("NPROC_REP"))
+        if nproc_rep == 1:
+            natoms = 0
+            for fe in force_evals:
+                subsys = fe.find_section("SUBSYS")
+                coord = subsys.find_section("COORD") if subsys is not None else None
+                if coord is not None:
+                    natoms += sum(
+                        1
+                        for kv in coord.iter_keywords()
+                        if kv.canonical_key not in ("UNIT", "SCALED", "DEFAULT_KEYWORD")
+                    )
+            if natoms >= 60:
+                diagnostics.append(
+                    Diagnostic(
+                        "warning",
+                        "SEM014",
+                        f"VIBRATIONAL_ANALYSIS uses NPROC_REP 1 on a {natoms}-atom system "
+                        "(spawns 1 single-core replica per MPI rank, risking OOM on multi-core nodes; "
+                        "consider NPROC_REP 4/8/16 dividing your total MPI cores)",
+                        vib_sec.file_path,
+                        vib_sec.line,
+                    )
+                )
 
     _validate_deprecations(doc, diagnostics)
 

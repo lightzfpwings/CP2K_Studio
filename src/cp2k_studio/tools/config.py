@@ -54,6 +54,18 @@ class PresetConfig:
     def list_solvers(self) -> List[str]:
         return self._list_by_prefix("solver.")
 
+    @property
+    def profiles(self) -> List[str]:
+        return self.list_profiles()
+
+    @property
+    def tasks(self) -> List[str]:
+        return self.list_tasks()
+
+    @property
+    def solvers(self) -> List[str]:
+        return self.list_solvers()
+
 
 def parse_rule_entry(raw_key: str, raw_val: Optional[str], source: str = "") -> PatchRule:
     """Parse a rule entry with optional prefix operator (~, +, -)."""

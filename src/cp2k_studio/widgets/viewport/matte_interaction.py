@@ -30,24 +30,52 @@ class _MatteInteractionMixin:
         return math.hypot(px - (x0 + t * dx), py - (y0 + t * dy))
 
     def _pick_atom_at(self, pos: QPointF) -> Optional[int]:
-        px, py = pos.x(), pos.y()
-        best: Optional[Tuple[float, int]] = None
-        for idx, sx, sy, sz, sr in self._projected_pickable:
-            d = math.hypot(sx - px, sy - py)
-            if d <= max(sr + 5.0, 9.0):
-                if best is None or sz > best[0]:
-                    best = (sz, idx)
-        return best[1] if best is not None else None
+        proj, radii_px = self._ensure_projected_arrays()
+        if proj is None or len(proj) == 0 or radii_px is None or self._pickable_mask_np is None:
+            return None
+        px, py = float(pos.x()), float(pos.y())
+        dx = proj[:, 0] - px
+        dy = proj[:, 1] - py
+        hit_r = np.maximum(radii_px + 5.0, 9.0)
+        mask = self._pickable_mask_np & ((dx * dx + dy * dy) <= (hit_r * hit_r))
+        if not np.any(mask):
+            return None
+        cand = np.flatnonzero(mask)
+        best_i = int(cand[int(np.argmax(proj[cand, 2]))])
+        return int(self._display_scene.orig_indices[best_i])
 
     def _pick_bond_at(self, pos: QPointF) -> Optional[int]:
-        px, py = pos.x(), pos.y()
-        best: Optional[Tuple[float, int]] = None
-        for orig_idx, x0, y0, x1, y1, z_key, half_w in self._projected_pickable_bonds:
-            d = self._point_to_seg_dist(px, py, x0, y0, x1, y1)
-            if d <= max(half_w + 4.5, 6.5):
-                if best is None or z_key > best[0]:
-                    best = (z_key, orig_idx)
-        return best[1] if best is not None else None
+        proj, _ = self._ensure_projected_arrays()
+        scene = self._display_scene
+        if proj is None or len(proj) == 0 or not scene.bonds or self._model == "space-filling":
+            return None
+        px, py = float(pos.x()), float(pos.y())
+        bonds_arr = np.asarray(scene.bonds, dtype=np.int32)
+        roles = np.asarray(scene.roles, dtype=np.int32)
+        solid = (roles[bonds_arr[:, 0]] != 2) & (roles[bonds_arr[:, 1]] != 2)
+        if not np.any(solid):
+            return None
+        bonds_s = bonds_arr[solid]
+        i0 = bonds_s[:, 0]
+        i1 = bonds_s[:, 1]
+        x0, y0, z0 = proj[i0, 0], proj[i0, 1], proj[i0, 2]
+        x1, y1, z1 = proj[i1, 0], proj[i1, 1], proj[i1, 2]
+        dx = x1 - x0
+        dy = y1 - y0
+        denom = dx * dx + dy * dy
+        t = np.where(denom > 1e-9, np.clip(((px - x0) * dx + (py - y0) * dy) / np.maximum(denom, 1e-9), 0.0, 1.0), 0.0)
+        cx = x0 + t * dx
+        cy = y0 + t * dy
+        dist2 = (px - cx) ** 2 + (py - cy) ** 2
+        half_w = 0.8 if self._model == "wireframe" else max(1.0, 0.10 * self._last_frame_scale)
+        thresh = max(half_w + 4.5, 6.5)
+        hit = dist2 <= (thresh * thresh)
+        if not np.any(hit):
+            return None
+        cand = np.flatnonzero(hit)
+        z_keys = 0.5 * (z0[cand] + z1[cand])
+        best_local = int(cand[int(np.argmax(z_keys))])
+        return int(scene.orig_indices[int(i0[best_local])])
 
     def _pick_molecule_atom_at(self, pos: QPointF) -> Optional[int]:
         hit = self._pick_atom_at(pos)
@@ -137,6 +165,9 @@ class _MatteInteractionMixin:
         disp_pos = self._display_scene.positions
         for disp_i, local_k, tile_offset in self._mol_drag_disp_map:
             disp_pos[disp_i] = u_new[local_k] + tile_offset
+        self._scene_positions_version += 1
+        self._pick_cache_key = None
+        self._proj_lists_dirty = True
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() not in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
@@ -212,7 +243,10 @@ class _MatteInteractionMixin:
             if hit != self._hover_idx:
                 self._hover_idx = hit
                 needs_repaint = True
-            self.setCursor(Qt.CursorShape.PointingHandCursor if hit is not None else Qt.CursorShape.ArrowCursor)
+            desired_cursor = Qt.CursorShape.PointingHandCursor if hit is not None else Qt.CursorShape.ArrowCursor
+            if self._last_cursor_shape != desired_cursor:
+                self._last_cursor_shape = desired_cursor
+                self.setCursor(desired_cursor)
             if needs_repaint:
                 self.update()
 
@@ -224,14 +258,19 @@ class _MatteInteractionMixin:
                 new_positions = self._mol_drag_new_pos.copy()
                 self._clear_molecule_drag_state()
                 self._button = None
+                self._last_cursor_shape = Qt.CursorShape.ArrowCursor
                 self.setCursor(Qt.CursorShape.ArrowCursor)
                 mode = "rotate" if btn == Qt.MouseButton.LeftButton else "translate"
                 self.molecule_transformed.emit(new_positions, mode)
             else:
                 if self._mol_drag_orig_disp_pos is not None:
                     self._display_scene.positions[:] = self._mol_drag_orig_disp_pos
+                    self._scene_positions_version += 1
+                    self._pick_cache_key = None
+                    self._proj_lists_dirty = True
                 self._clear_molecule_drag_state()
                 self._button = None
+                self._last_cursor_shape = Qt.CursorShape.ArrowCursor
                 self.setCursor(Qt.CursorShape.ArrowCursor)
                 self.update()
             event.accept()

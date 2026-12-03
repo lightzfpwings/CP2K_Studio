@@ -86,8 +86,8 @@ PREDEFINED_TEMPLATES: Tuple[CP2KTemplateSpec, ...] = (
         "晶胞优化",
         "Cell Optimization (CELL_OPT)",
         "晶胞优化 (CELL_OPT · 含应力张量)",
-        "Simultaneous cell and atomic relaxation with analytical stress tensor and DIRECT_CELL_OPT.",
-        "同时优化晶胞参数与原子坐标（解析应力张量 + DIRECT_CELL_OPT）。",
+        "Simultaneous cell and atomic relaxation with analytical stress tensor (CP2K 2026).",
+        "同时优化晶胞参数与原子坐标（解析应力张量，兼容 CP2K 2026）。",
         "CELL_OPT",
     ),
     CP2KTemplateSpec(

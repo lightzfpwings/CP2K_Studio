@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cp2k-studio"
-version = "0.1.0"
+version = "0.2.0"
 description = "Modern cross-platform GUI studio for CP2K input editing, 3D visualization, and result analysis"
 readme = "README.md"
 requires-python = ">=3.10"

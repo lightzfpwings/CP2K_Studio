@@ -1892,3 +1892,105 @@ def test_presets_bar_predefined_dialog_excludes_and_preserves_structure_basis_ce
         set_user_templates_path(None)
 
 
+def test_gpu_vbo_packers_and_status_readout(qtbot) -> None:
+    import numpy as np
+    from cp2k_studio.widgets.viewport.gl_shaders import (
+        aabb_corners,
+        pack_bond_quads,
+        pack_sphere_quads,
+        pack_wire_lines,
+    )
+
+    pos = np.array([[0.0, 0.0, 0.0], [1.2, 0.0, 0.0], [0.0, 1.5, 0.0]], dtype=np.float32)
+    cols = np.array([[0.2, 0.3, 0.4], [0.8, 0.2, 0.2], [0.9, 0.9, 0.9]], dtype=np.float32)
+    rads = np.array([0.45, 0.42, 0.31], dtype=np.float32)
+    i0 = np.array([0, 0], dtype=np.int32)
+    i1 = np.array([1, 2], dtype=np.int32)
+    hw = np.array([0.088, 0.068], dtype=np.float32)
+
+    sp = pack_sphere_quads(pos, cols, rads, 1.0)
+    assert sp.shape == (18, 10) and sp.dtype == np.float32
+    bd = pack_bond_quads(pos, cols, rads, i0, i1, hw, 1.0)
+    assert bd.shape == (12, 18) and bd.dtype == np.float32
+    wr = pack_wire_lines(pos, cols, i0, i1, 0.6)
+    assert wr.shape == (8, 7) and wr.dtype == np.float32
+    assert aabb_corners(pos).shape == (8, 3)
+
+    # Empty inputs remain well-formed
+    assert pack_sphere_quads(pos[:0], cols[:0], rads[:0], 1.0).shape == (0, 10)
+    assert pack_bond_quads(pos, cols, rads, i0[:0], i1[:0], hw[:0], 1.0).shape == (0, 18)
+    assert pack_wire_lines(pos, cols, i0[:0], i1[:0], 1.0).shape == (0, 7)
+
+    # Status bar GPU label updates when toggling render mode
+    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    win = MainWindow(controller=ctrl, initial_theme="light", restore_settings=False, confirm_on_close=False)
+    qtbot.addWidget(win)
+    win.show()
+    win._switch_render_mode("software", show_feedback=False)
+    assert "CPU" in win.status_gpu_label.text()
+    assert not win.viewport.gpu_shader_active
+
+
+def test_cp2k2026_templates_2d_slab_poisson_and_revpbe_normalization() -> None:
+    import numpy as np
+    from cp2k_studio.core.structure_bridge import StructureData
+    from cp2k_studio.core.templates import build_template_document_text
+    from cp2k_studio.core.templates.conflicts import sanitize_cp2k_template_conflicts
+    from cp2k_studio.tools import CP2KPlugin
+
+    plugin = CP2KPlugin(no_default_discovery=True)
+
+    # 1. Factory cell_opt & freq_vib templates must pass CP2K 2026 validation with 0 errors & 0 warnings
+    cell_opt_txt = build_template_document_text("cell_opt", precision_id="standard", use_factory=True)
+    assert "TYPE DIRECT_CELL_OPT" not in cell_opt_txt
+    assert "OPTIMIZER NONE" not in cell_opt_txt
+    vr_cell = plugin.validate(text=cell_opt_txt)
+    assert vr_cell.error_count == 0 and vr_cell.warning_count == 0, [d.format() for d in vr_cell.diagnostics]
+
+    freq_txt = build_template_document_text("freq_vib", precision_id="standard", use_factory=True)
+    assert "NPROC_REP 4" in freq_txt
+    assert "PROC_DIST_TYPE BLOCKED" in freq_txt
+    vr_freq = plugin.validate(text=freq_txt)
+    assert vr_freq.error_count == 0 and vr_freq.warning_count == 0, [d.format() for d in vr_freq.diagnostics]
+
+    # 2. 2D slab (PERIODIC XY) preserves &POISSON PERIODIC XY / POISSON_SOLVER MT through conflict shield
+    slab = StructureData(
+        symbols=["C", "N"],
+        positions=np.array([[1.0, 1.0, 18.0], [2.4, 1.0, 18.0]], dtype=float),
+        cell=np.diag([16.0, 16.0, 36.0]),
+        pbc=(True, True, False),
+    )
+    slab_geo = build_template_document_text(
+        "geo_opt", precision_id="standard", current_structure=slab, use_factory=True
+    )
+    assert "PERIODIC XY" in slab_geo
+    assert "POISSON_SOLVER MT" in slab_geo
+    vr_slab = plugin.validate(text=slab_geo)
+    assert vr_slab.error_count == 0 and vr_slab.warning_count == 0, [d.format() for d in vr_slab.diagnostics]
+
+    # 3. Conflict shield auto-normalizes invalid '&XC_FUNCTIONAL revPBE' into nested &PBE/PARAMETRIZATION REVPBE
+    legacy_revpbe = (
+        "&GLOBAL\n  PROJECT legacy\n  RUN_TYPE ENERGY\n&END GLOBAL\n"
+        "&FORCE_EVAL\n  METHOD QS\n  &DFT\n"
+        "    &XC\n      &XC_FUNCTIONAL revPBE\n      &END XC_FUNCTIONAL\n"
+        "      &VDW_POTENTIAL\n        POTENTIAL_TYPE PAIR_POTENTIAL\n"
+        "        &PAIR_POTENTIAL\n          TYPE DFTD3(BJ)\n"
+        "          REFERENCE_FUNCTIONAL PBE\n        &END PAIR_POTENTIAL\n"
+        "      &END VDW_POTENTIAL\n    &END XC\n"
+        "    &PRINT\n    &END PRINT\n  &END DFT\n&END FORCE_EVAL\n"
+    )
+    doc = plugin.parse(text=legacy_revpbe)
+    sanitize_cp2k_template_conflicts(doc)
+    from cp2k_studio.tools import format_document
+
+    fixed_txt = format_document(doc)
+    assert "&XC_FUNCTIONAL revPBE" not in fixed_txt
+    assert "PARAMETRIZATION REVPBE" in fixed_txt
+    assert "REFERENCE_FUNCTIONAL revPBE" in fixed_txt
+    assert "&PRINT" not in fixed_txt
+    vr_fixed = plugin.validate(text=fixed_txt)
+    assert vr_fixed.error_count == 0 and vr_fixed.warning_count == 0, [d.format() for d in vr_fixed.diagnostics]
+
+
+
+

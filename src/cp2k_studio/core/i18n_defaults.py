@@ -52,7 +52,7 @@ DEFAULT_STRINGS: Dict[str, str] = {
     "action.reset_view": "Reset 3D View",
     "action.toggle_inp": "Show / Hide Input Preview Panel",
     "action.render_auto": "Auto (GPU Accelerated · Intel / AMD / NVIDIA)",
-    "action.render_opengl": "GPU OpenGL Hardware (4× MSAA)",
+    "action.render_opengl": "GPU OpenGL Shader Acceleration (GLSL)",
     "action.render_software": "Software Compatibility (CPU Raster)",
     "action.render_active": "Active: {adapter}",
     "action.theme_light": "Warm Alabaster Light Theme (Default)",
@@ -93,6 +93,9 @@ DEFAULT_STRINGS: Dict[str, str] = {
     "status.summary": "{name}{dirty}  ·  {natoms} atoms  ·  {errors} errors / {warnings} warnings",
     "status.schema_builtin": "Validation: Built-in CP2K 2026",
     "status.schema_custom": "XML Schema: {filename}",
+    "status.render_gpu": "GPU: {adapter}",
+    "status.render_cpu": "Renderer: CPU Software",
+    "status.render_tip": "Use View → Render Mode to switch between GPU GLSL shader acceleration and CPU compatibility mode.",
     # Toasts & Notifications
     "toast.fixed_atoms": "Wrote {count} atom(s) to &FIXED_ATOMS",
     "toast.unfixed_atoms": "Unfixed {removed} atom(s) ({remaining} remaining)",

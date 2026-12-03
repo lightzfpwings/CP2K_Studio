@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .ast_nodes import Diagnostic, Document, KeyValueNode, SectionNode
 from .config import PatchRule, PresetConfig, load_presets

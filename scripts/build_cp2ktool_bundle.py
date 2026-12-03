@@ -56,7 +56,7 @@ def _read_tools_version() -> str:
     for line in (SRC_TOOLS / "__init__.py").read_text(encoding="utf-8").splitlines():
         if line.startswith("__version__"):
             return line.split("=", 1)[1].strip().strip('"').strip("'")
-    return "0.1.0"
+    return "0.2.0"
 
 
 def sync_default_presets() -> None:

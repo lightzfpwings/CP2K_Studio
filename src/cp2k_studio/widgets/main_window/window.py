@@ -432,6 +432,12 @@ class MainWindow(_MainWindowLayoutMixin, _MainWindowMenusMixin, _MainWindowIOAct
 
     def _refresh_render_active_label(self, info: GPUInfo) -> None:
         self.act_render_active.setText(tr("action.render_active", adapter=info.short_label))
+        if hasattr(self, "status_gpu_label"):
+            if info.backend == "opengl" and info.hardware_accelerated:
+                self.status_gpu_label.setText(tr("status.render_gpu", adapter=info.short_label))
+            else:
+                self.status_gpu_label.setText(tr("status.render_cpu"))
+            self.status_gpu_label.setToolTip(tr("status.render_tip"))
 
     def _on_render_backend_changed(self, info: GPUInfo) -> None:
         self._refresh_render_active_label(info)

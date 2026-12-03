@@ -67,16 +67,18 @@ def _dft_block(
     use_diag: bool = False,
     use_smear: bool = True,
     poisson_none: bool = False,
+    poisson_periodic: Optional[str] = None,
     print_analysis: bool = False,
     print_molden_only: bool = False,
     print_moments: bool = False,
     include_c9_option: bool = True,
     extrapolation_order: Optional[int] = None,
 ) -> str:
+    eff_poisson = poisson_periodic if poisson_periodic is not None else ("NONE" if poisson_none else None)
     poisson_part = ""
-    if poisson_none:
-        poisson_part = """    &POISSON
-      PERIODIC NONE
+    if eff_poisson and eff_poisson.upper() != "XYZ":
+        poisson_part = f"""    &POISSON
+      PERIODIC {eff_poisson.upper()}
       POISSON_SOLVER MT
     &END POISSON
 """
@@ -123,7 +125,6 @@ def _dft_block(
       &OUTER_SCF
         EPS_SCF {eps_scf}
         MAX_SCF 20
-        OPTIMIZER NONE
       &END OUTER_SCF
     &END SCF"""
 
@@ -152,7 +153,7 @@ def _dft_block(
       &END MO_MOLDEN"""
         )
     if print_moments:
-        mom_per = "FALSE" if poisson_none else "TRUE"
+        mom_per = "FALSE" if (eff_poisson and eff_poisson.upper() != "XYZ") else "TRUE"
         print_sections.append(
             f"""      &MOMENTS
         PERIODIC {mom_per}

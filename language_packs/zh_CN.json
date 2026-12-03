@@ -48,7 +48,7 @@
     "action.reset_view": "复位 3D 视图",
     "action.toggle_inp": "显示 / 隐藏右侧输入预览",
     "action.render_auto": "自动适配 (GPU 硬件加速 · Intel / AMD / NVIDIA)",
-    "action.render_opengl": "GPU OpenGL 硬件加速 (4× MSAA)",
+    "action.render_opengl": "GPU 显卡硬件加速 (OpenGL GLSL 着色器)",
     "action.render_software": "软件兼容模式 (CPU 光栅渲染)",
     "action.render_active": "当前渲染: {adapter}",
     "action.theme_light": "暖纸白主题 (默认)",
@@ -89,6 +89,9 @@
     "status.summary": "{name}{dirty}  ·  {natoms} 个原子  ·  {errors} 错误 / {warnings} 警告",
     "status.schema_builtin": "校验规则: 内置 CP2K 2026",
     "status.schema_custom": "XML 规范: {filename}",
+    "status.render_gpu": "显卡加速: {adapter}",
+    "status.render_cpu": "渲染: 软件光栅 (CPU)",
+    "status.render_tip": "可在「视图 → 渲染模式」中切换 GPU 显卡加速与软件兼容模式",
 
     "toast.fixed_atoms": "已将 {count} 个原子写入 &FIXED_ATOMS",
     "toast.unfixed_atoms": "已取消固定 {removed} 个原子（当前仍固定 {remaining} 个）",

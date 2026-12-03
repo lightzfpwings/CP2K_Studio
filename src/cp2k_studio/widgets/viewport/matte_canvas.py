@@ -18,6 +18,7 @@ from cp2k_studio.widgets.viewport.gl_isosurface import (
     GLIsosurfaceRenderer,
     get_offscreen_gl_renderer,
 )
+from cp2k_studio.widgets.viewport.gl_scene import GLMolecularRenderer
 from cp2k_studio.widgets.viewport.gpu_backend import (
     GPUInfo,
     build_safe_opengl_format,
@@ -51,6 +52,7 @@ class _Matte3DRendererMixin(
         include_selection: bool = True,
         include_cell: Optional[bool] = None,
         native_gl: Optional[GLIsosurfaceRenderer] = None,
+        native_mol_gl: Optional[GLMolecularRenderer] = None,
         gl_fn=None,
         pixel_scale: Optional[float] = None,
     ) -> None:
@@ -116,6 +118,8 @@ class _Matte3DRendererMixin(
             self._last_frame_center = center.copy()
             self._last_frame_fit_radius = fit_radius
             self._last_frame_scale = scale
+        self._last_frame_w = w
+        self._last_frame_h = h
 
         ox = w * 0.5 + self._pan.x()
         oy = h * 0.5 + self._pan.y()
@@ -186,143 +190,56 @@ class _Matte3DRendererMixin(
                 # For solid/wireframe, check if GPU is available when drawing front pass below
                 iso_used_gpu = (native_gl is not None and gl_fn is not None and native_gl.ensure_initialized())
 
-        draw_items: List[Tuple[float, int, object]] = []
-        self._projected_primary = []
-        self._projected_pickable = []
-        self._projected_pickable_bonds = []
-        self._projected_atoms_all = []
-        self._projected_bond_segs = []
-
         scene = self._display_scene
         m_atoms = len(scene.symbols)
-        if m_atoms > 0:
-            proj = project_batch(scene.positions)
-            z_min = float(proj[:, 2].min())
-            z_max = float(proj[:, 2].max())
-            z_span = max(z_max - z_min, 1e-4)
-
-            vis_key = (id(scene), m_atoms, self._model, self._theme, get_color_pack_manager().current_id)
-            if self._cached_visual_key != vis_key or self._cached_radii_ang is None or self._cached_colors is None:
-                self._cached_radii_ang = [get_display_radius(sym, self._model) for sym in scene.symbols]
-                self._cached_colors = [_element_qcolor(sym, self._model, self._theme) for sym in scene.symbols]
-                self._cached_visual_key = vis_key
-            radii_ang = self._cached_radii_ang
-            colors = self._cached_colors
-
-            if self._model != "space-filling" and scene.bonds:
-                for i, j in scene.bonds:
-                    x0, y0, z0 = float(proj[i, 0]), float(proj[i, 1]), float(proj[i, 2])
-                    x1, y1, z1 = float(proj[j, 0]), float(proj[j, 1]), float(proj[j, 2])
-                    c0, c1 = colors[i], colors[j]
-                    sr0 = 2.0 if self._model == "wireframe" else max(2.4, radii_ang[i] * scale)
-                    sr1 = 2.0 if self._model == "wireframe" else max(2.4, radii_ang[j] * scale)
-                    is_solid = scene.roles[i] != 2 and scene.roles[j] != 2
-
-                    # Orient back-to-front so atom 0 is always <= atom 1 in camera depth
-                    if z0 > z1:
-                        x0, y0, z0, x1, y1, z1 = x1, y1, z1, x0, y0, z0
-                        c0, c1 = c1, c0
-                        sr0, sr1 = sr1, sr0
-
-                    dx_px = x1 - x0
-                    dy_px = y1 - y0
-                    d_xy_px = math.hypot(dx_px, dy_px)
-                    dz = z1 - z0
-                    d_xy_3d = d_xy_px / max(scale, 1e-9)
-                    dist_3d = math.hypot(d_xy_3d, dz)
-                    if dist_3d < 1e-6:
-                        continue
-
-                    u_z = dz / dist_3d
-
-                    if self._model == "ball-and-stick":
-                        bw = 0.068 if ("H" in (scene.symbols[i], scene.symbols[j])) else 0.088
-                        width = max(1.4, 2.0 * bw * scale)
-                        r_px = width * 0.5
-                        if d_xy_px < 0.5:
-                            continue
-                        r0_eff = sr0 / scale
-                        r1_eff = sr1 / scale
-                        rb_eff = r_px / scale
-                        t0 = math.sqrt(max(0.0, r0_eff * r0_eff - rb_eff * rb_eff))
-                        t1 = math.sqrt(max(0.0, r1_eff * r1_eff - rb_eff * rb_eff))
-                        if dist_3d <= t0 + t1:
-                            continue
-                        has_front_collar = dz > 1e-6
-                        if has_front_collar:
-                            s0_frac = t0 / dist_3d
-                            s1_frac = 0.85 * t1 / dist_3d
-                            z_start = z0 + t0 * u_z
-                            z_end = z1 - t1 * u_z
-                            z_key = 0.5 * (z_start + z_end)
-                        else:
-                            # Exact coplanar tie: bond draws before both atoms, tuck both ends inside spheres
-                            s0_frac = 0.85 * t0 / dist_3d
-                            s1_frac = 0.85 * t1 / dist_3d
-                            z_key = z0
-                        bx0 = x0 + dx_px * s0_frac
-                        by0 = y0 + dy_px * s0_frac
-                        bx1 = x1 - dx_px * s1_frac
-                        by1 = y1 - dy_px * s1_frac
-                    elif self._model == "stick":
-                        width = max(1.6, 2.0 * 0.13 * scale)
-                        if d_xy_px < 0.4:
-                            continue
-                        has_front_collar = dz > 1e-6
-                        z_key = 0.5 * (z0 + z1) if has_front_collar else z0
-                        bx0, by0, bx1, by1 = x0, y0, x1, y1
-                    else:
-                        width = 1.6
-                        if d_xy_px < 0.4:
-                            continue
-                        has_front_collar = False
-                        z_key = 0.5 * (z0 + z1) if dz > 1e-6 else z0
-                        bx0, by0, bx1, by1 = x0, y0, x1, y1
-
-                    depth_fade = max(0.0, min(1.0, (z_max - z_key) / z_span)) * 0.10
-                    self._projected_bond_segs.append((bx0, by0, bx1, by1, width * 0.5))
-                    if is_solid:
-                        self._projected_pickable_bonds.append(
-                            (scene.orig_indices[i], bx0, by0, bx1, by1, z_key, width * 0.5)
-                        )
-                    draw_items.append(
-                        (
-                            z_key,
-                            0,
-                            (bx0, by0, bx1, by1, width, u_z, has_front_collar, c0, c1, is_solid, depth_fade, canvas_bg),
-                        )
-                    )
-
-            for idx in range(m_atoms):
-                sx, sy, sz = float(proj[idx, 0]), float(proj[idx, 1]), float(proj[idx, 2])
-                sr = 2.0 if self._model == "wireframe" else max(2.4, radii_ang[idx] * scale)
-                role = scene.roles[idx]
-                orig_idx = scene.orig_indices[idx]
-                is_solid = role != 2
-                depth_fade = max(0.0, min(1.0, (z_max - sz) / z_span)) * 0.10
-                self._projected_atoms_all.append((sx, sy, sr))
-                draw_items.append(
-                    (sz, 1, (orig_idx, sx, sy, sr, colors[idx], is_solid, depth_fade, canvas_bg))
+        mol_used_gpu = False
+        if (
+            m_atoms > 0
+            and native_mol_gl is not None
+            and gl_fn is not None
+            and native_mol_gl.ensure_initialized()
+        ):
+            painter.beginNativePainting()
+            try:
+                mol_used_gpu = native_mol_gl.render_scene(
+                    gl_fn,
+                    scene,
+                    scene_version=self._scene_positions_version,
+                    model=self._model,
+                    theme=self._theme,
+                    canvas_bg=canvas_bg,
+                    viewport_phys=(phys_w, phys_h),
+                    logical_size=(w, h),
+                    center=center,
+                    camera=self._camera,
+                    scale=scale,
+                    pan=self._pan,
+                    fit_radius=fit_radius,
+                    dpr=dpr,
                 )
-                if role == 0:
-                    self._projected_primary.append((orig_idx, sx, sy, sz, sr))
-                    self._projected_pickable.append((orig_idx, sx, sy, sz, sr))
-                elif role == 1:
-                    self._projected_pickable.append((orig_idx, sx, sy, sz, sr))
+            finally:
+                painter.endNativePainting()
+            if mol_used_gpu:
+                self._proj_lists_dirty = True
 
-        # Only fall back to software QPainter polygon sorting if GPU OpenGL is completely unavailable
-        if iso is not None and not iso_used_gpu and iso.style == "translucent":
-            self._append_isosurface_draw_items(draw_items, iso, project_batch, cam_t)
-
-        draw_items.sort(key=lambda item: (item[0], item[1]))
-
-        for _, kind, payload in draw_items:
-            if kind == 0:
-                self._draw_matte_bond(painter, *payload)
-            elif kind == 1:
-                self._draw_matte_atom(painter, *payload)
-            else:
-                self._draw_isosurface_triangle(painter, *payload)
+        if not mol_used_gpu:
+            self._paint_cpu_molecules(
+                painter,
+                canvas_bg=canvas_bg,
+                scale=scale,
+                project_batch=project_batch,
+                cam_t=cam_t,
+                iso=iso,
+                iso_used_gpu=iso_used_gpu,
+            )
+        else:
+            if m_atoms == 0:
+                self._projected_primary_data = []
+                self._projected_pickable_data = []
+                self._projected_pickable_bonds_data = []
+                self._projected_atoms_all_data = []
+                self._projected_bond_segs_data = []
+                self._proj_lists_dirty = False
 
         # GPU-accelerated smooth Phong isosurface (Front / Solid / Wireframe pass AFTER atoms)
         if iso is not None:
@@ -346,6 +263,7 @@ class _Matte3DRendererMixin(
             accent,
             canvas_size=(w, h),
             include_selection=include_selection,
+            draw_hover_halo=mol_used_gpu,
         )
         if include_overlay:
             self._draw_overlay_text(painter, muted_ink, accent, canvas_size=(w, h))
@@ -385,14 +303,18 @@ class _Matte3DRendererMixin(
         saved = (
             self._hover_idx,
             set(self._alt_hover_mol),
-            list(self._projected_primary),
-            list(self._projected_pickable),
-            list(self._projected_pickable_bonds),
-            list(self._projected_atoms_all),
-            list(self._projected_bond_segs),
+            list(self._projected_primary_data),
+            list(self._projected_pickable_data),
+            list(self._projected_pickable_bonds_data),
+            list(self._projected_atoms_all_data),
+            list(self._projected_bond_segs_data),
+            self._proj_lists_dirty,
+            self._pick_cache_key,
             self._last_frame_center.copy(),
             self._last_frame_fit_radius,
             self._last_frame_scale,
+            self._last_frame_w,
+            self._last_frame_h,
         )
         try:
             self._hover_idx = None
@@ -442,14 +364,18 @@ class _Matte3DRendererMixin(
             (
                 self._hover_idx,
                 self._alt_hover_mol,
-                self._projected_primary,
-                self._projected_pickable,
-                self._projected_pickable_bonds,
-                self._projected_atoms_all,
-                self._projected_bond_segs,
+                self._projected_primary_data,
+                self._projected_pickable_data,
+                self._projected_pickable_bonds_data,
+                self._projected_atoms_all_data,
+                self._projected_bond_segs_data,
+                self._proj_lists_dirty,
+                self._pick_cache_key,
                 self._last_frame_center,
                 self._last_frame_fit_radius,
                 self._last_frame_scale,
+                self._last_frame_w,
+                self._last_frame_h,
             ) = saved
 
 class _Matte3DCanvas(_Matte3DRendererMixin, QWidget):
@@ -485,8 +411,13 @@ class _MatteOpenGLCanvas(_Matte3DRendererMixin, QOpenGLWidget):
         self._auto_fallback = auto_fallback
         self._gpu_info: GPUInfo = software_gpu_info("Initializing OpenGL...")
         self._gl_iso_renderer = GLIsosurfaceRenderer()
+        self._gl_mol_renderer = GLMolecularRenderer()
         self.setFormat(build_safe_opengl_format(samples=4))
         self._init_matte_state()
+
+    @property
+    def gpu_shader_active(self) -> bool:
+        return self._gpu_info.hardware_accelerated and self._gl_mol_renderer.is_ready
 
     def set_auto_fallback(self, enabled: bool) -> None:
         self._auto_fallback = enabled
@@ -496,6 +427,8 @@ class _MatteOpenGLCanvas(_Matte3DRendererMixin, QOpenGLWidget):
         self._gpu_info = info
         self._gl_iso_renderer.cleanup()
         self._gl_iso_renderer.ensure_initialized()
+        self._gl_mol_renderer.cleanup()
+        self._gl_mol_renderer.ensure_initialized()
         ctx = self.context()
         if ctx is not None:
             ctx.aboutToBeDestroyed.connect(self._cleanup_gl_resources)
@@ -508,6 +441,7 @@ class _MatteOpenGLCanvas(_Matte3DRendererMixin, QOpenGLWidget):
         self.makeCurrent()
         try:
             self._gl_iso_renderer.cleanup()
+            self._gl_mol_renderer.cleanup()
         finally:
             self.doneCurrent()
 
@@ -524,6 +458,11 @@ class _MatteOpenGLCanvas(_Matte3DRendererMixin, QOpenGLWidget):
             pass
         painter = QPainter(self)
         try:
-            self._paint_matte_scene(painter, native_gl=self._gl_iso_renderer, gl_fn=fn)
+            self._paint_matte_scene(
+                painter,
+                native_gl=self._gl_iso_renderer,
+                native_mol_gl=self._gl_mol_renderer,
+                gl_fn=fn,
+            )
         finally:
             painter.end()
