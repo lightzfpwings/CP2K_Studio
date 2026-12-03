@@ -30,6 +30,12 @@ jobs:
           PYTHONPATH: src
         run: /opt/python/cp312-cp312/bin/python -m unittest discover -s tests/tools -v
 
+      - name: Extract static libpython for Nuitka in manylinux
+        run: |
+          if [ -f /opt/_internal/static-libs-for-embedding-only.tar.xz ]; then
+            cd /opt/_internal && tar -xf static-libs-for-embedding-only.tar.xz
+          fi
+
       - name: Install Nuitka & zstandard (gcc/g++/patchelf pre-installed in manylinux)
         run: |
           /opt/python/cp312-cp312/bin/python -m pip install --upgrade pip setuptools wheel nuitka ordered-set zstandard
@@ -54,7 +60,7 @@ jobs:
           env -i PATH=/nonexistent /tmp/verify_cp2k/CP2K_Tools/cp2ktool config show --json > /dev/null
 
           # Verify XML schema check & sibling presets.ini override inside compiled ELF
-          printf '<CP2K_INPUT><SECTION name="GLOBAL"><KEYWORD name="RUN_TYPE"/></SECTION></CP2K_INPUT>\n' > /tmp/verify_cp2k/s.xml
+          printf '<CP2K_INPUT><SECTION name="GLOBAL"><KEYWORD name="RUN_TYPE"/></SECTION><SECTION name="FORCE_EVAL"><KEYWORD name="METHOD"/></SECTION></CP2K_INPUT>\n' > /tmp/verify_cp2k/s.xml
           printf '&GLOBAL\n  RUN_TYPE ENERGY\n&END GLOBAL\n&FORCE_EVAL\n  METHOD Quickstep\n&END FORCE_EVAL\n' > /tmp/verify_cp2k/t.inp
           env -i PATH=/nonexistent /tmp/verify_cp2k/CP2K_Tools/cp2ktool check /tmp/verify_cp2k/t.inp --schema /tmp/verify_cp2k/s.xml
           env -i PATH=/nonexistent /tmp/verify_cp2k/CP2K_Tools/cp2ktool apply /tmp/verify_cp2k/t.inp --diff --json > /dev/null
