@@ -99,7 +99,7 @@ def detect_calculation(doc: Document) -> DetectionResult:
     )
 
 
-def _parse_path_segments(path: str) -> List[Tuple[str, Optional[str]]]:
+def parse_path_segments(path: str) -> List[Tuple[str, Optional[str]]]:
     """Parse 'FORCE_EVAL.SUBSYS.KIND[C].BASIS_SET' into [(name, param), ...]."""
     raw_parts = [p.strip() for p in path.split(".") if p.strip()]
     if not raw_parts:
@@ -129,7 +129,7 @@ def _find_matching_sections(
     return matches
 
 
-def _resolve_sections(
+def resolve_sections(
     doc: Document,
     section_segments: List[Tuple[str, Optional[str]]],
     create_missing: bool,
@@ -173,16 +173,16 @@ def _matches_section_selector(child: SectionNode, name: str, param: Optional[str
 
 def get_param(doc: Document, path: str) -> Optional[str]:
     """Read a keyword value (or section `@PARAM`) by dot-separated CP2K path."""
-    segments = _parse_path_segments(path)
+    segments = parse_path_segments(path)
     if segments[-1][0] == "@PARAM":
-        targets = _resolve_sections(doc, segments[:-1], create_missing=False)
+        targets = resolve_sections(doc, segments[:-1], create_missing=False)
         return targets[-1].param if targets else None
     if len(segments) < 2:
         raise ValueError(
             f"Keyword path must include at least one section (e.g. GLOBAL.PROJECT), got: '{path}'"
         )
     leaf_name = segments[-1][0]
-    for parent in reversed(_resolve_sections(doc, segments[:-1], create_missing=False)):
+    for parent in reversed(resolve_sections(doc, segments[:-1], create_missing=False)):
         val = parent.get_value(leaf_name)
         if val is not None:
             return val
@@ -202,14 +202,14 @@ def set_param(
     if create_missing and update_only:
         raise ValueError("create_missing and update_only cannot both be True")
 
-    segments = _parse_path_segments(path)
+    segments = parse_path_segments(path)
     changes: List[AppliedChange] = []
 
     if segments[-1][0] == "@PARAM":
         sec_segs = segments[:-1]
         if not sec_segs:
             raise ValueError(f"Cannot set @PARAM at document root: '{path}'")
-        for sec in _resolve_sections(doc, sec_segs, create_missing=create_missing):
+        for sec in resolve_sections(doc, sec_segs, create_missing=create_missing):
             old, new_val = sec.param, (value or None)
             if old != new_val:
                 sec.param = new_val
@@ -225,7 +225,7 @@ def set_param(
     if leaf_param is not None:
         raise ValueError(f"Leaf keyword cannot have '[param]' selector: '{path}'")
 
-    parents = _resolve_sections(doc, segments[:-1], create_missing=create_missing)
+    parents = resolve_sections(doc, segments[:-1], create_missing=create_missing)
     new_val = value or ""
 
     for parent in parents:
@@ -245,7 +245,7 @@ def set_param(
 
 def delete_param(doc: Document, path: str, *, source: str = "studio") -> List[AppliedChange]:
     """Delete a keyword or section at `path` from an in-memory AST Document."""
-    segments = _parse_path_segments(path)
+    segments = parse_path_segments(path)
     changes: List[AppliedChange] = []
 
     if len(segments) == 1:
@@ -260,7 +260,7 @@ def delete_param(doc: Document, path: str, *, source: str = "studio") -> List[Ap
         return changes
 
     leaf_name, leaf_param = segments[-1]
-    for parent in _resolve_sections(doc, segments[:-1], create_missing=False):
+    for parent in resolve_sections(doc, segments[:-1], create_missing=False):
         kept = []
         for child in parent.children:
             if isinstance(child, SectionNode) and _matches_section_selector(child, leaf_name, leaf_param):

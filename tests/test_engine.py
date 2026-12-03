@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cp2k_studio.core.engine import CP2KEngine, build_section_path, format_section_segment
+from cp2k_studio.core.document import CP2KEngine, build_section_path, format_section_segment
 
 SAMPLE_INP = """# Header comment must stay intact
 @SET PROJ water_test

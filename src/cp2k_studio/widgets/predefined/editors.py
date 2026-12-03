@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from cp2k_studio.core.inp import KeyValueNode, SectionNode
 from PySide6.QtCore import QLocale, QSize, Qt
@@ -20,14 +20,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cp2k_studio.core import (
-    ParamSpec,
-    canonical_schema_keyword,
+from cp2k_studio.core.i18n import tr
+from cp2k_studio.core.schema import ParamSpec, canonical_schema_keyword, lookup_param_spec
+from cp2k_studio.core.templates import (
     is_excluded_predefined_keyword,
     is_excluded_predefined_section,
     is_precision_managed_keyword,
-    lookup_param_spec,
-    tr,
 )
 
 _ROLE_KIND = Qt.ItemDataRole.UserRole

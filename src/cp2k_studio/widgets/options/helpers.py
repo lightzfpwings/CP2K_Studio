@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cp2k_studio.core.cp2k_schema import get_param_spec
+from cp2k_studio.core.schema import get_param_spec
 
 def _enum_options(full_path: str, fallback: Tuple[str, ...]) -> List[str]:
     spec = get_param_spec(full_path)

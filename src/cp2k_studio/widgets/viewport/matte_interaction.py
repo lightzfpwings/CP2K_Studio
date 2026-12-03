@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QMouseEvent, QWheelEvent
 
-from cp2k_studio.core.structure_bridge import (
+from cp2k_studio.core.structure import (
     compute_component_unwrap_shifts,
     find_molecule_component,
 )

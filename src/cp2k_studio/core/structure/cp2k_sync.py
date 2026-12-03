@@ -4,22 +4,21 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set
+from typing import Dict, List, Optional, Sequence, Set
 
 import numpy as np
 from cp2k_studio.core.inp import Document, KeyValueNode, SectionNode
 
 from .models import (
+    DEFAULT_GTH_Q,
     PathLike,
     StructureData,
-    _DEFAULT_GTH_Q,
     _cell_from_abc_angles,
     _format_periodic,
     _normalize_element,
     _parse_bool,
     _parse_floats,
     _parse_periodic,
-    _strip_unit_prefix,
     _unit_scale_to_angstrom,
     format_fixed_atoms_list,
     parse_fixed_atoms_list,
@@ -154,9 +153,9 @@ def extract_structure_from_document(
                 candidate = Path(base_dir) / candidate
             if candidate.is_file():
                 try:
-                    from .parsers import import_structure_file
+                    from .formats import read_atomic_structure_file
 
-                    struct = import_structure_file(candidate)
+                    struct = read_atomic_structure_file(candidate)
                     if cell is not None:
                         struct.cell = cell
                         struct.pbc = pbc
@@ -282,7 +281,7 @@ def apply_structure_to_document(doc: Document, structure: StructureData) -> None
     for lbl, sym in seen_labels:
         if lbl.upper() in existing_kinds:
             continue
-        q = _DEFAULT_GTH_Q.get(sym)
+        q = DEFAULT_GTH_Q.get(sym)
         basis = f"DZVP-MOLOPT-SR-GTH-q{q}" if q is not None else "DZVP-MOLOPT-SR-GTH"
         pot = f"GTH-PBE-q{q}" if q is not None else "GTH-PBE"
         ksec = SectionNode(

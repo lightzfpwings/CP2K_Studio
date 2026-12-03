@@ -6,19 +6,19 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 from cp2k_studio.core.inp import Document, ExpandResult, delete_param, format_document, set_param
-from cp2k_studio.core.cp2k_abbreviations import keyword_aliases_for
-from cp2k_studio.core.engine import PathLike
-from cp2k_studio.core.state import ChangeEvent, SyncSource
-from cp2k_studio.core.structure_bridge import (
+from cp2k_studio.core.io import export_structure_file, import_structure_file
+from cp2k_studio.core.schema import keyword_aliases_for
+from cp2k_studio.core.structure import (
     StructureData,
     apply_centered_cubic_cell,
     apply_fixed_atoms_to_document,
     apply_structure_to_document,
-    export_structure_file,
-    import_structure_file,
     is_structure_missing_periodicity,
     update_coordinates_in_document,
 )
+
+from .engine import PathLike
+from .state import ChangeEvent, SyncSource
 
 
 class _ControllerOperationsMixin:

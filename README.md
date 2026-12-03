@@ -92,19 +92,29 @@ All unit and headless PySide6 GUI integration tests run cleanly in offscreen mod
 ```text
 CP2K_Studio/
 ├── src/cp2k_studio/
-│   ├── core/               # Pure-Python engine, controller, templates, CP2K schema, structure & volumetric
+│   ├── core/               # Pure-Python domain layer (strict acyclic DAG, zero Qt dependencies)
+│   │   ├── i18n/           # Localization manager & built-in English defaults
+│   │   ├── color_packs.py  # Extensible CPK atom color pack manager
 │   │   ├── inp/            # Pure-stdlib CP2K AST parser, preprocessor, lossless editor & CP2K 2026 validator
-│   │   ├── structure/      # Structure parsing, PBC topology & CP2K &CELL/&COORD/&KIND sync
+│   │   ├── structure/      # Atomic structure models, format readers, PBC topology & CP2K AST sync
+│   │   ├── schema/         # CP2K 2026 parameter registry, basis/potential suggestions & abbreviations
+│   │   ├── volumetric/     # Native MOLDEN orbital evaluator & CUBE isosurface extractor
 │   │   ├── templates/      # Multiwfn-style predefined modes, precision tiers & conflict shield
-│   │   ├── schema_specs/   # Curated CP2K parameter specifications
-│   │   └── volumetric/     # Native MOLDEN orbital evaluator & CUBE isosurface extractor
-│   ├── widgets/            # PySide6 UI panels, Predefined dialog, Schema Browser, themes
-│   │   └── viewport/       # Hardware OpenGL GLSL / CPU raster 3D structure & isosurface renderer
+│   │   ├── io.py           # Unified file detection & structure/CP2K/volumetric I/O dispatcher
+│   │   └── document/       # SSOT ProjectState, CommandStack, CP2KEngine & DocumentController
+│   ├── widgets/            # Independent PySide6 feature packages
+│   │   ├── themes/         # Warm Alabaster/Obsidian palettes, QSS & icons
+│   │   ├── editor/         # Code editor, syntax highlighter, AST tree, inspector, diagnostics & diff
+│   │   ├── options/        # Curated Calculation Setup tabs & full CP2K Schema Browser
+│   │   ├── predefined/     # Predefined template/precision dialog, typed editors & PresetsBar
+│   │   ├── export_image/   # High-DPI image export dialog & live framing preview
+│   │   ├── viewport/       # Hardware OpenGL GLSL / CPU raster 3D structure & isosurface renderer
+│   │   └── main_window/    # Top-level application shell assembling feature panels
 │   └── resources/          # Bundled SVG/ICO icons and startup template
 ├── language_packs/         # External i18n language packs (e.g. zh_CN.json)
 ├── color_packs/            # External atom color pack documentation & drop-in folder
 ├── docs/                   # Roadmap and design documentation
-└── tests/                  # Automated unit and headless PySide6 GUI integration tests
+└── tests/                  # Automated unit, architecture invariant & headless PySide6 GUI tests
 ```
 
 ---

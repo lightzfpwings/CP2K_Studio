@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from cp2k_studio.core.structure_bridge import (
+from cp2k_studio.core.structure import (
     StructureData,
     compute_bonds,
     compute_periodic_bonds,

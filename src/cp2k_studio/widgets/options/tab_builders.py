@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -12,16 +11,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSizePolicy,
     QSpinBox,
     QTableWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from cp2k_studio.core.cp2k_schema import BASIS_SET_FILE_OPTIONS, POTENTIAL_FILE_OPTIONS
-from cp2k_studio.core.i18n import tr
-from cp2k_studio.core.state import SyncSource
+from cp2k_studio.core.document import SyncSource
+from cp2k_studio.core.schema import BASIS_SET_FILE_OPTIONS, POTENTIAL_FILE_OPTIONS
 from .helpers import (
     _CELL_OPT_TYPES,
     _DIAG_ALGOS,
@@ -47,7 +44,6 @@ from .helpers import (
     _make_form,
     _make_sci_combo,
     _v_divider,
-    _wrap_scroll,
 )
 
 

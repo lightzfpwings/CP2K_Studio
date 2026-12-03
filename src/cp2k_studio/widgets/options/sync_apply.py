@@ -8,8 +8,8 @@ from cp2k_studio.core.inp import Document
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QTableWidgetItem
 
-from cp2k_studio.core.cp2k_schema import get_param_spec, suggest_basis_sets, suggest_potentials
-from cp2k_studio.core.state import SyncSource
+from cp2k_studio.core.document import SyncSource
+from cp2k_studio.core.schema import get_param_spec, suggest_basis_sets, suggest_potentials
 from .helpers import (
     _CELL_OPT_TYPES,
     _DIAG_ALGOS,

@@ -10,7 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from cp2k_studio.core import CP2KEngine, DocumentController, SyncSource
-from cp2k_studio.widgets.diff_dialog import DiffPreviewDialog
+from cp2k_studio.widgets.editor import DiffPreviewDialog
 from cp2k_studio.widgets.main_window import MainWindow, load_builtin_template
 from cp2k_studio.widgets.viewport import StructureViewportWidget
 
@@ -291,8 +291,8 @@ def test_open_sibling_cp2k_tools_cof_structure(qtbot) -> None:
 def test_matte_viewport_renders_all_models_and_3d_bond_angles(qtbot) -> None:
     import math
     import numpy as np
-    from cp2k_studio.core.structure_bridge import StructureData, compute_bonds
-    from cp2k_studio.widgets.viewport.pyvista_viewport import _Matte3DCanvas
+    from cp2k_studio.core.structure import StructureData, compute_bonds
+    from cp2k_studio.widgets.viewport.matte_canvas import _Matte3DCanvas
 
     canvas = _Matte3DCanvas()
     qtbot.addWidget(canvas)
@@ -343,7 +343,7 @@ def test_matte_viewport_renders_all_models_and_3d_bond_angles(qtbot) -> None:
 
 def test_labels_avoid_atoms_and_bonds_and_preserve_scene(qtbot) -> None:
     import numpy as np
-    from cp2k_studio.core.structure_bridge import StructureData, compute_bonds
+    from cp2k_studio.core.structure import StructureData, compute_bonds
     from cp2k_studio.widgets.viewport.pyvista_viewport import StructureViewportWidget
 
     vp = StructureViewportWidget()
@@ -1069,7 +1069,7 @@ def test_dock_proportion_smooth_transition_animation(qtbot) -> None:
 
 def test_export_structure_image_formats_scale_and_white_margin_expansion(qtbot, tmp_path: Path) -> None:
     from PySide6.QtGui import QImage
-    from cp2k_studio.widgets.export_image_dialog import ExportImageDialog, compute_export_geometry
+    from cp2k_studio.widgets.export_image import ExportImageDialog, compute_export_geometry
 
     # 1. Pure geometry checks: white-margin expansion never alters molecular render_scale
     g_base = compute_export_geometry(600, 400, scale=2.0, size_mode="viewport")
@@ -1622,7 +1622,7 @@ def test_presets_bar_predefined_dialog_excludes_and_preserves_structure_basis_ce
         list_predefined_templates,
         set_user_templates_path,
     )
-    from cp2k_studio.widgets.predefined_dialog import PredefinedParametersDialog
+    from cp2k_studio.widgets.predefined import PredefinedParametersDialog
 
     # Isolate persistent template overrides inside pytest tmp_path
     store_file = tmp_path / "predefined_templates.json"
@@ -1933,9 +1933,9 @@ def test_gpu_vbo_packers_and_status_readout(qtbot) -> None:
 
 def test_cp2k2026_templates_2d_slab_poisson_and_revpbe_normalization() -> None:
     import numpy as np
-    from cp2k_studio.core.engine import CP2KEngine
+    from cp2k_studio.core.document import CP2KEngine
     from cp2k_studio.core.inp import format_document
-    from cp2k_studio.core.structure_bridge import StructureData
+    from cp2k_studio.core.structure import StructureData
     from cp2k_studio.core.templates import build_template_document_text
     from cp2k_studio.core.templates.conflicts import sanitize_cp2k_template_conflicts
 

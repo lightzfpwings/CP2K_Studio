@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from typing import List, Optional, Set, Tuple
+from typing import List, Optional, Tuple
 
-import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -23,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from cp2k_studio.core.i18n import tr
-from cp2k_studio.core.structure_bridge import (
+from cp2k_studio.core.structure import (
     DisplayScene,
     StructureData,
     measure_angle,
@@ -33,12 +32,7 @@ from cp2k_studio.core.structure_bridge import (
 from cp2k_studio.core.volumetric import CubeDataset, IsosurfaceMesh, MoldenDataset, VolumeGridData
 from cp2k_studio.widgets.motion import FloatingToast, apply_subtle_shadow
 from cp2k_studio.widgets.themes import ThemeName
-from cp2k_studio.widgets.viewport.gpu_backend import (
-    GPUInfo,
-    RenderMode,
-    is_headless_platform,
-    software_gpu_info,
-)
+from .gpu_backend import GPUInfo, RenderMode, software_gpu_info
 from .matte_canvas import _Matte3DCanvas, _MatteOpenGLCanvas
 
 

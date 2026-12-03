@@ -1,4 +1,16 @@
-"""Pure-Python core layer for CP2K Studio (GUI-framework independent)."""
+"""Pure-Python core layer for CP2K Studio (GUI-framework independent, acyclic DAG).
+
+Domain packages:
+- `core.i18n`        : localization manager and default strings
+- `core.color_packs` : extensible CPK atom color pack manager
+- `core.inp`         : pure-stdlib CP2K AST parser, preprocessor, editor & validator
+- `core.structure`   : atomic structure models, format readers, PBC topology & CP2K AST sync
+- `core.schema`      : CP2K 2026 parameter specs, basis/potential suggestions & abbreviations
+- `core.volumetric`  : MOLDEN orbital evaluator, CUBE parser & VTK isosurface extractor
+- `core.templates`   : Multiwfn-style predefined modes, precision tiers & conflict shield
+- `core.io`          : unified file detection & structure/CP2K/volumetric I/O dispatcher
+- `core.document`    : SSOT ProjectState, CommandStack, CP2KEngine & DocumentController
+"""
 
 from __future__ import annotations
 
@@ -13,26 +25,71 @@ from cp2k_studio.core.color_packs import (
     load_color_pack_file,
     set_color_pack_manager,
 )
-from cp2k_studio.core.commands import CommandStack, EditCommand
-from cp2k_studio.core.controller import DocumentController
-from cp2k_studio.core.cp2k_abbreviations import (
-    apply_cp2k_abbreviations,
-    canonical_schema_keyword,
-    keyword_aliases_for,
+from cp2k_studio.core.document import (
+    CP2KEngine,
+    ChangeEvent,
+    CommandStack,
+    DocumentController,
+    EditCommand,
+    ProjectState,
+    SyncSource,
+    build_section_path,
+    format_section_segment,
 )
-from cp2k_studio.core.cp2k_schema import (
+from cp2k_studio.core.i18n import (
+    BUILTIN_LOCALE,
+    DEFAULT_STRINGS,
+    LanguageManager,
+    LanguagePack,
+    get_language_manager,
+    load_language_pack_file,
+    set_language_manager,
+    tr,
+)
+from cp2k_studio.core.io import (
+    detect_input_file_kind,
+    export_structure_file,
+    import_structure_file,
+)
+from cp2k_studio.core.schema import (
     BASIS_SET_FILE_OPTIONS,
     CP2K_PARAM_SPECS,
     POTENTIAL_FILE_OPTIONS,
     ParamSpec,
+    apply_cp2k_abbreviations,
+    canonical_schema_keyword,
     get_param_spec,
     is_equal_to_cp2k_default,
+    keyword_aliases_for,
     list_all_schema_sections,
     list_section_param_specs,
     lookup_param_spec,
     normalize_section_path,
     suggest_basis_sets,
     suggest_potentials,
+)
+from cp2k_studio.core.structure import (
+    DEFAULT_GTH_Q,
+    DisplayScene,
+    StructureData,
+    apply_centered_cubic_cell,
+    build_display_scene,
+    compute_bonds,
+    compute_component_unwrap_shifts,
+    compute_non_periodic_cubic_cell_size,
+    compute_periodic_bonds,
+    extract_structure_from_document,
+    find_molecule_component,
+    format_fixed_atoms_list,
+    get_element_visuals,
+    is_cp2k_input_file,
+    is_structure_missing_periodicity,
+    measure_angle,
+    measure_dihedral,
+    measure_distance,
+    parse_fixed_atoms_list,
+    should_auto_complete_bonds,
+    update_coordinates_in_document,
 )
 from cp2k_studio.core.templates import (
     DEFAULT_PRECISION_ID,
@@ -66,18 +123,6 @@ from cp2k_studio.core.templates import (
     save_precision_preset_override,
     set_user_templates_path,
 )
-from cp2k_studio.core.engine import CP2KEngine, build_section_path, format_section_segment
-from cp2k_studio.core.i18n import (
-    BUILTIN_LOCALE,
-    DEFAULT_STRINGS,
-    LanguageManager,
-    LanguagePack,
-    get_language_manager,
-    load_language_pack_file,
-    set_language_manager,
-    tr,
-)
-from cp2k_studio.core.state import ChangeEvent, ProjectState, SyncSource
 from cp2k_studio.core.volumetric import (
     CUBE_EXTENSIONS,
     MOLDEN_EXTENSIONS,
@@ -94,30 +139,6 @@ from cp2k_studio.core.volumetric import (
     parse_cube_file,
     parse_molden_file,
 )
-from cp2k_studio.core.structure_bridge import (
-    DisplayScene,
-    StructureData,
-    apply_centered_cubic_cell,
-    build_display_scene,
-    compute_bonds,
-    compute_component_unwrap_shifts,
-    compute_non_periodic_cubic_cell_size,
-    compute_periodic_bonds,
-    detect_input_file_kind,
-    extract_structure_from_document,
-    find_molecule_component,
-    format_fixed_atoms_list,
-    get_element_visuals,
-    import_structure_file,
-    is_cp2k_input_file,
-    is_structure_missing_periodicity,
-    measure_angle,
-    measure_dihedral,
-    measure_distance,
-    parse_fixed_atoms_list,
-    should_auto_complete_bonds,
-    update_coordinates_in_document,
-)
 
 __all__ = [
     "BASIS_SET_FILE_OPTIONS",
@@ -128,36 +149,37 @@ __all__ = [
     "CP2KTemplateSpec",
     "CP2K_PARAM_SPECS",
     "CUBE_EXTENSIONS",
-    "CubeDataset",
-    "DEFAULT_PRECISION_ID",
-    "EXCLUDED_PREDEFINED_KEYWORDS",
-    "EXCLUDED_PREDEFINED_SECTIONS",
-    "GTOShell",
-    "IsosurfaceMesh",
-    "MOLDEN_EXTENSIONS",
-    "MoldenDataset",
-    "MoldenMO",
-    "PRECISION_MANAGED_PATHS",
-    "PREDEFINED_PRECISIONS",
-    "PREDEFINED_TEMPLATES",
-    "VolumeGridData",
     "ChangeEvent",
     "ColorPack",
     "ColorPackManager",
     "CommandStack",
+    "CubeDataset",
     "DEFAULT_BOND_HEX",
     "DEFAULT_ELEMENT_HEX",
+    "DEFAULT_GTH_Q",
+    "DEFAULT_PRECISION_ID",
     "DEFAULT_STRINGS",
     "DisplayScene",
     "DocumentController",
+    "EXCLUDED_PREDEFINED_KEYWORDS",
+    "EXCLUDED_PREDEFINED_SECTIONS",
     "EditCommand",
+    "GTOShell",
+    "IsosurfaceMesh",
     "LanguageManager",
     "LanguagePack",
+    "MOLDEN_EXTENSIONS",
+    "MoldenDataset",
+    "MoldenMO",
     "POTENTIAL_FILE_OPTIONS",
+    "PRECISION_MANAGED_PATHS",
+    "PREDEFINED_PRECISIONS",
+    "PREDEFINED_TEMPLATES",
     "ParamSpec",
     "ProjectState",
     "StructureData",
     "SyncSource",
+    "VolumeGridData",
     "apply_centered_cubic_cell",
     "apply_cp2k_abbreviations",
     "apply_precision_to_document",
@@ -173,6 +195,7 @@ __all__ = [
     "default_user_templates_path",
     "detect_input_file_kind",
     "evaluate_molden_orbital",
+    "export_structure_file",
     "extract_isosurface_mesh",
     "extract_structure_from_document",
     "find_molecule_component",

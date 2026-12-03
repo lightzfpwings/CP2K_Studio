@@ -1,31 +1,47 @@
-"""PySide6 UI widgets for CP2K Studio."""
+"""Modular PySide6 UI widget packages for CP2K Studio."""
 
 from __future__ import annotations
 
-from cp2k_studio.widgets.ast_tree import AstTreeWidget
-from cp2k_studio.widgets.code_editor import CP2KCodeEditor
-from cp2k_studio.widgets.diagnostics_panel import DiagnosticsPanel
-from cp2k_studio.widgets.diff_dialog import DiffPreviewDialog
-from cp2k_studio.widgets.inspector_panel import SectionInspectorPanel
-from cp2k_studio.widgets.options_panel import CalculationOptionsPanel
-from cp2k_studio.widgets.predefined_dialog import PredefinedParametersDialog
-from cp2k_studio.widgets.presets_bar import PresetsBar
+from cp2k_studio.widgets.editor import (
+    AstTreeWidget,
+    CP2KCodeEditor,
+    CP2KSyntaxHighlighter,
+    DiagnosticsPanel,
+    DiffPreviewDialog,
+    SectionInspectorPanel,
+)
+from cp2k_studio.widgets.export_image import (
+    ExportGeometry,
+    ExportImageDialog,
+    ImageExportOptions,
+    compute_export_geometry,
+)
+from cp2k_studio.widgets.options import CalculationOptionsPanel, SchemaBrowserPanel
+from cp2k_studio.widgets.predefined import PredefinedParametersDialog, PresetsBar
 from cp2k_studio.widgets.structure_panel import StructurePanel
-from cp2k_studio.widgets.themes import ThemeName, apply_theme
-from cp2k_studio.widgets.viewport import StructureViewportWidget, ViewportBackend
+from cp2k_studio.widgets.themes import ThemeName, apply_theme, get_palette
+from cp2k_studio.widgets.viewport import GPUInfo, RenderMode, StructureViewportWidget
 
 __all__ = [
     "AstTreeWidget",
     "CP2KCodeEditor",
+    "CP2KSyntaxHighlighter",
     "CalculationOptionsPanel",
     "DiagnosticsPanel",
     "DiffPreviewDialog",
+    "ExportGeometry",
+    "ExportImageDialog",
+    "GPUInfo",
+    "ImageExportOptions",
     "PredefinedParametersDialog",
     "PresetsBar",
+    "RenderMode",
+    "SchemaBrowserPanel",
     "SectionInspectorPanel",
     "StructurePanel",
     "StructureViewportWidget",
     "ThemeName",
-    "ViewportBackend",
     "apply_theme",
+    "compute_export_geometry",
+    "get_palette",
 ]

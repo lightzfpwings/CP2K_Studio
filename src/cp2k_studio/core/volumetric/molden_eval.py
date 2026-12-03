@@ -7,7 +7,6 @@ from typing import List, Tuple
 
 import numpy as np
 
-from cp2k_studio.core.structure_bridge import BOHR_TO_ANGSTROM
 from .models import GTOShell, MoldenDataset, VolumeGridData, _ANG_TO_BOHR
 from .molden_parser import _cart_gto_norm, _radial_shell_norm, _shell_ao_count
 

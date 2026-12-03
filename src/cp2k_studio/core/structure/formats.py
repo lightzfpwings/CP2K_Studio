@@ -1,4 +1,4 @@
-"""Universal molecular/crystal file parsers (XYZ, CIF, POSCAR, PDB, GJF, MOL2, ORCA, CP2K)."""
+"""Molecular and crystal structure file readers/writers (XYZ, CIF, POSCAR, PDB, GJF, MOL2, ORCA)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .cp2k_sync import extract_structure_from_document
-from .models import BOHR_TO_ANGSTROM, PathLike, StructureData, _cell_from_abc_angles, _get_ase_element_tables
+from .models import PathLike, StructureData, _cell_from_abc_angles, _get_ase_element_tables
 
 _CP2K_SECTION_RE = re.compile(
     r"^\s*(?:&(?:GLOBAL|FORCE_EVAL|SUBSYS|COORD|CELL|DFT|MOTION|GEO_OPT|CELL_OPT|MD|SCF|XC|MGRID|QS|KIND|END)\b|@(?:SET|INCLUDE|IF)\b)",
@@ -80,17 +79,6 @@ def is_cp2k_input_file(path: PathLike) -> bool:
         ("&FORCE_EVAL" in upper_hits or "&GLOBAL" in upper_hits or "&SUBSYS" in upper_hits)
         and "&END" in upper_hits
     )
-
-
-def detect_input_file_kind(path: PathLike) -> str:
-    """Classify an input file as `'molden'`, `'cube'`, `'cp2k'`, or `'structure'`."""
-    from cp2k_studio.core.volumetric import is_cube_file, is_molden_file
-
-    if is_molden_file(path):
-        return "molden"
-    if is_cube_file(path):
-        return "cube"
-    return "cp2k" if is_cp2k_input_file(path) else "structure"
 
 
 def is_structure_missing_periodicity(structure: StructureData) -> bool:
@@ -375,43 +363,19 @@ def _parse_orca_input_file(path: Path) -> StructureData:
     )
 
 
-def import_structure_file(path: PathLike) -> StructureData:
-    """Import any supported structure file (XYZ, PDB, GJF/COM, CIF, SDF/MOL, MOL2, POSCAR, XSF, CP2K .inp, and all ASE formats)."""
+def read_atomic_structure_file(path: PathLike) -> StructureData:
+    """Read an atomic structure file (XYZ, PDB, GJF/COM, CIF, SDF/MOL, MOL2, POSCAR, XSF, ORCA, ASE formats)."""
     from ase.io import read as ase_read
 
     p = Path(path).resolve()
     ext = p.suffix.lower()
     name_upper = p.name.upper()
 
-    # 1. CP2K input files (.inp / .inc / .restart)
-    if is_cp2k_input_file(p):
-        from cp2k_studio.core.inp import parse_text
-
-        raw = p.read_text(encoding="utf-8-sig", errors="replace")
-        doc = parse_text(raw, file_path=str(p))
-        struct = extract_structure_from_document(doc, base_dir=p.parent)
-        if struct.natoms == 0 and not struct.has_cell:
-            raise ValueError(f"No atomic structure found in CP2K input file: {p.name}")
-        struct.source_note = f"Imported: {p.name}"
-        return struct
-
-    # 1b. Molden / Cube volumetric files
-    from cp2k_studio.core.volumetric import is_cube_file, is_molden_file, parse_cube_file, parse_molden_file
-
-    if is_molden_file(p):
-        ds = parse_molden_file(p)
-        ds.structure.source_note = f"Imported: {p.name}"
-        return ds.structure
-    if is_cube_file(p):
-        ds = parse_cube_file(p)
-        ds.structure.source_note = f"Imported: {p.name}"
-        return ds.structure
-
-    # 2. Sybyl MOL2 (not built into stock ASE)
+    # 1. Sybyl MOL2 (not built into stock ASE)
     if ext == ".mol2":
         return _parse_mol2_file(p)
 
-    # 3. Gaussian GJF / COM (try ASE first, then robust fallback for freeze flags / atomic numbers / Tv)
+    # 2. Gaussian GJF / COM (try ASE first, then robust fallback for freeze flags / atomic numbers / Tv)
     if ext in (".gjf", ".com"):
         try:
             atoms = ase_read(str(p), format="gaussian-in")

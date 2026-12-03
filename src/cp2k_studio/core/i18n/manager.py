@@ -22,7 +22,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
-from cp2k_studio.core.i18n_defaults import (
+from .defaults import (
     BUILTIN_LOCALE,
     DEFAULT_STRINGS,
     ENTRY_POINT_GROUP,
@@ -130,8 +130,8 @@ def default_search_dirs() -> List[Path]:
         dirs.append(Path(sys.executable).resolve().parent / "language_packs")
     # 2. Adjacent repository / distribution `language_packs/` folder
     resolved = Path(__file__).resolve()
-    if len(resolved.parents) > 3:
-        dirs.append(resolved.parents[3] / "language_packs")
+    if len(resolved.parents) > 4:
+        dirs.append(resolved.parents[4] / "language_packs")
     # 3. Optional environment variable override (supports os.pathsep-separated paths)
     env_dirs = os.environ.get("CP2K_STUDIO_LANG_DIR", "").strip()
     if env_dirs:

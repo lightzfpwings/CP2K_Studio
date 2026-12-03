@@ -2,30 +2,24 @@
 
 from __future__ import annotations
 
-import math
 from typing import List, Optional, Tuple
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
-from cp2k_studio.core.color_packs import get_color_pack_manager
 from cp2k_studio.core.i18n import tr
-from cp2k_studio.core.structure_bridge import get_display_radius
-from cp2k_studio.widgets.viewport.gl_isosurface import (
-    GLIsosurfaceRenderer,
-    get_offscreen_gl_renderer,
-)
-from cp2k_studio.widgets.viewport.gl_scene import GLMolecularRenderer
-from cp2k_studio.widgets.viewport.gpu_backend import (
+from .geometry import _ACCENT_DARK, _ACCENT_LIGHT, _cell_edges, _supercell_shifts
+from .gl_isosurface import GLIsosurfaceRenderer, get_offscreen_gl_renderer
+from .gl_scene import GLMolecularRenderer
+from .gpu_backend import (
     GPUInfo,
     build_safe_opengl_format,
     query_active_gl_info,
     software_gpu_info,
 )
-from .geometry import _ACCENT_DARK, _ACCENT_LIGHT, _cell_edges, _element_qcolor, _supercell_shifts
 from .matte_camera import _MatteCameraMixin
 from .matte_interaction import _MatteInteractionMixin
 from .matte_overlays import _MatteOverlaysMixin

@@ -13,7 +13,6 @@ from .catalog import (
     TEMPLATE_STORE_SCHEMA_VERSION,
     _PRECISION_BY_ID,
     _TEMPLATE_BY_ID,
-    get_precision_preset,
 )
 
 _USER_TEMPLATES_PATH_OVERRIDE: Optional[Path] = None

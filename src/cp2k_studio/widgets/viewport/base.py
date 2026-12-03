@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol, Sequence
 
-from cp2k_studio.core.structure_bridge import StructureData
+from cp2k_studio.core.structure import StructureData
 from cp2k_studio.widgets.themes import ThemeName
 
 

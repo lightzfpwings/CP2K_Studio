@@ -194,7 +194,7 @@ def _is_bool_keyword(sec_path: str, keyword: str) -> bool:
     if kw in _BOOLEAN_KEYWORDS:
         return True
     try:
-        from cp2k_studio.core.cp2k_schema import lookup_param_spec
+        from .registry import lookup_param_spec
 
         spec = lookup_param_spec(sec_path, kw)
         return spec is not None and spec.kind == "bool"

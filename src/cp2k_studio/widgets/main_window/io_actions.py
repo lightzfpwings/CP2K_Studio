@@ -5,56 +5,16 @@ from __future__ import annotations
 from importlib import resources
 from pathlib import Path
 import sys
-from typing import Dict, List, Optional, Tuple
+from typing import Optional
 
 import numpy as np
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QSettings, QSize, Qt, QTimer, QUrl, QVariantAnimation
-from PySide6.QtGui import (
-    QAction,
-    QActionGroup,
-    QCloseEvent,
-    QDesktopServices,
-    QDragEnterEvent,
-    QDropEvent,
-    QIcon,
-    QKeySequence,
-    QMouseEvent,
-    QResizeEvent,
-    QShowEvent,
-)
-from PySide6.QtWidgets import (
-    QApplication,
-    QDockWidget,
-    QFileDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QMainWindow,
-    QMessageBox,
-    QPushButton,
-    QSizePolicy,
-    QSplitter,
-    QStyle,
-    QToolBar,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from cp2k_studio import __version__
 from cp2k_studio.core import (
-    BUILTIN_COLOR_PACK_ID,
-    BUILTIN_LOCALE,
-    ChangeEvent,
-    ColorPackManager,
-    DocumentController,
-    LanguageManager,
     StructureData,
-    SyncSource,
     apply_centered_cubic_cell,
     compute_non_periodic_cubic_cell_size,
     detect_input_file_kind,
-    get_color_pack_manager,
-    get_language_manager,
     get_precision_preset,
     get_predefined_template,
     import_structure_file,
@@ -63,27 +23,9 @@ from cp2k_studio.core import (
     parse_molden_file,
     tr,
 )
-from cp2k_studio.widgets.ast_tree import AstTreeWidget
-from cp2k_studio.widgets.code_editor import CP2KCodeEditor
-from cp2k_studio.widgets.diagnostics_panel import DiagnosticsPanel
-from cp2k_studio.widgets.diff_dialog import DiffPreviewDialog
-from cp2k_studio.widgets.export_image_dialog import ExportImageDialog, ImageExportOptions
-from cp2k_studio.widgets.inspector_panel import SectionInspectorPanel
-from cp2k_studio.widgets.motion import AnimatedTabWidget, animations_enabled, install_no_wheel_change_filter
-from cp2k_studio.widgets.options_panel import CalculationOptionsPanel
-from cp2k_studio.widgets.predefined_dialog import PredefinedParametersDialog
-from cp2k_studio.widgets.presets_bar import PresetsBar
-from cp2k_studio.widgets.schema_browser_panel import SchemaBrowserPanel
-from cp2k_studio.widgets.structure_panel import StructurePanel
-from cp2k_studio.widgets.themes import (
-    EditorPalette,
-    ThemeName,
-    apply_theme,
-    get_palette,
-    icon_path,
-    load_app_icon,
-)
-from cp2k_studio.widgets.viewport import GPUInfo, RenderMode, StructureViewportWidget
+from cp2k_studio.widgets.editor import DiffPreviewDialog
+from cp2k_studio.widgets.export_image import ExportImageDialog
+from cp2k_studio.widgets.predefined import PredefinedParametersDialog
 
 
 def load_builtin_template() -> str:

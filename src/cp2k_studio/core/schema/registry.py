@@ -11,19 +11,23 @@ Provides a pure-Python schema catalog aligned with `manual.cp2k.org` so both:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from functools import lru_cache
-from typing import Dict, List, Literal, Optional, Tuple
 from typing import Dict, List, Optional, Tuple
 
-from cp2k_studio.core.schema_specs import (
-    BASIS_SET_FILE_OPTIONS,
-    CP2K_PARAM_SPECS,
-    POTENTIAL_FILE_OPTIONS,
-    ParamKind,
-    ParamSpec,
+from cp2k_studio.core.structure import DEFAULT_GTH_Q
+
+from .global_dft import GLOBAL_DFT_SPECS
+from .motion import MOTION_SPECS
+from .scf_kpoints import SCF_KPOINTS_SPECS
+from .spec_model import ParamSpec
+from .subsys_props import SUBSYS_PROPS_SPECS
+
+CP2K_PARAM_SPECS: Tuple[ParamSpec, ...] = (
+    GLOBAL_DFT_SPECS
+    + SCF_KPOINTS_SPECS
+    + MOTION_SPECS
+    + SUBSYS_PROPS_SPECS
 )
-from cp2k_studio.core.structure_bridge import _DEFAULT_GTH_Q
 
 _SPEC_BY_FULL_PATH: Dict[str, ParamSpec] = {}
 _SPECS_BY_SECTION: Dict[str, List[ParamSpec]] = {}
@@ -129,7 +133,6 @@ def is_equal_to_cp2k_default(spec: ParamSpec, raw_value: str) -> bool:
         du = def_tok.upper()
         if vu == du:
             return True
-        from cp2k_studio.core.cp2k_abbreviations import apply_cp2k_abbreviations
 
         # Handle equivalent enum abbreviations (e.g. CG == CONJUGATE_GRADIENT, MT == MARTYNA_TUCKERMAN)
         pair_map = {
@@ -159,7 +162,7 @@ def _element_from_kind(kind_label: str) -> str:
 def suggest_basis_sets(kind_label: str, current_value: str = "") -> List[str]:
     """Return selectable CP2K MOLOPT / GTH basis set options for a given element/kind."""
     sym = _element_from_kind(kind_label)
-    q = _DEFAULT_GTH_Q.get(sym)
+    q = DEFAULT_GTH_Q.get(sym)
     choices: List[str] = []
     if current_value and current_value.strip():
         choices.append(current_value.strip())
@@ -197,7 +200,7 @@ def suggest_basis_sets(kind_label: str, current_value: str = "") -> List[str]:
 def suggest_potentials(kind_label: str, xc_name: str = "PBE", current_value: str = "") -> List[str]:
     """Return selectable CP2K GTH / ALL pseudopotential options for a given element/kind."""
     sym = _element_from_kind(kind_label)
-    q = _DEFAULT_GTH_Q.get(sym)
+    q = DEFAULT_GTH_Q.get(sym)
     xc_family = (xc_name or "PBE").strip().upper()
     if xc_family in ("REVPBE", "PBESOL", "PBE0", "HSE06", "SCAN"):
         xc_family = "PBE"

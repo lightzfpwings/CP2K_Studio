@@ -7,12 +7,10 @@ from typing import List, Tuple
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QRadialGradient
 
 from cp2k_studio.core.i18n import tr
-from cp2k_studio.core.structure_bridge import measure_angle, measure_dihedral, measure_distance
-from cp2k_studio.widgets.themes import make_monospace_font
-from .geometry import _ACCENT_DARK, _ACCENT_LIGHT, _FIXED_RING
+from .geometry import _FIXED_RING
 
 
 class _MatteOverlaysMixin:

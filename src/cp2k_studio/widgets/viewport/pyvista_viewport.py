@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple
 
 import numpy as np
-from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, Signal
+from PySide6.QtCore import QMarginsF, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
 from PySide6.QtWidgets import QWidget
 
 from cp2k_studio.core.i18n import tr
-from cp2k_studio.core.structure_bridge import (
+from cp2k_studio.core.structure import (
     StructureData,
     build_display_scene,
     compute_periodic_bonds,
@@ -21,18 +21,17 @@ from cp2k_studio.core.volumetric import (
     CubeDataset,
     IsosurfaceMesh,
     MoldenDataset,
-    VolumeGridData,
     evaluate_molden_orbital,
     extract_isosurface_mesh,
 )
 from cp2k_studio.widgets.themes import ThemeName
-from cp2k_studio.widgets.viewport.gpu_backend import (
+from .gpu_backend import (
     GPUInfo,
     RenderMode,
     is_headless_platform,
     software_gpu_info,
 )
-from .matte_canvas import _Matte3DCanvas, _Matte3DRendererMixin, _MatteOpenGLCanvas
+from .matte_canvas import _Matte3DRendererMixin, _MatteOpenGLCanvas
 from .viewport_ui import _ViewportUIMixin
 
 

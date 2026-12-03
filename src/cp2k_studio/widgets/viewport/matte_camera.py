@@ -9,8 +9,7 @@ import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, Qt, QVariantAnimation
 from PySide6.QtGui import QColor
 
-from cp2k_studio.core.color_packs import get_color_pack_manager
-from cp2k_studio.core.structure_bridge import DisplayScene, StructureData, build_display_scene, get_display_radius
+from cp2k_studio.core.structure import DisplayScene, StructureData, build_display_scene, get_display_radius
 from cp2k_studio.core.volumetric import IsosurfaceMesh
 from cp2k_studio.widgets.motion import animations_enabled
 from cp2k_studio.widgets.themes import ThemeName, make_monospace_font

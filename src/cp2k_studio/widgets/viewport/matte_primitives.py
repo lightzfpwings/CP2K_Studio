@@ -19,9 +19,9 @@ from PySide6.QtGui import (
 )
 
 from cp2k_studio.core.color_packs import get_color_pack_manager
-from cp2k_studio.core.structure_bridge import get_display_radius
+from cp2k_studio.core.structure import get_display_radius
 from cp2k_studio.core.volumetric import IsosurfaceMesh
-from .geometry import _ACCENT_DARK, _ACCENT_LIGHT, _FIXED_RING, _blend_qcolor, _cell_edges, _element_qcolor
+from .geometry import _blend_qcolor, _cell_edges, _element_qcolor
 
 
 class _MattePrimitivesMixin:

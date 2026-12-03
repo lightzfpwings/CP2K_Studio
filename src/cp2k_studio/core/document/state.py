@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from cp2k_studio.core.inp import DetectionResult, Diagnostic, Document
 
-from cp2k_studio.core.structure_bridge import StructureData
+from cp2k_studio.core.structure import StructureData
 
 
 class SyncSource(str, Enum):

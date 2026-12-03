@@ -7,7 +7,7 @@ from typing import List
 
 import numpy as np
 
-from cp2k_studio.core.structure_bridge import BOHR_TO_ANGSTROM, StructureData
+from cp2k_studio.core.structure import BOHR_TO_ANGSTROM, StructureData
 from .models import (
     CubeDataset,
     PathLike,

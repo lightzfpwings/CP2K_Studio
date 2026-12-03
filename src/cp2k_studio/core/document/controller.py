@@ -3,28 +3,28 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from cp2k_studio.core.inp import (
     Document,
     KeyValueNode,
     SectionNode,
-    _parse_path_segments,
-    _resolve_sections,
     delete_param,
     format_document,
+    parse_path_segments,
+    resolve_sections,
 )
-
-from cp2k_studio.core.commands import CommandStack, EditCommand
-from cp2k_studio.core.controller_ops import _ControllerOperationsMixin
-from cp2k_studio.core.cp2k_abbreviations import (
+from cp2k_studio.core.schema import (
     apply_cp2k_abbreviations,
     canonical_schema_keyword,
     keyword_aliases_for,
 )
-from cp2k_studio.core.engine import CP2KEngine, PathLike
-from cp2k_studio.core.state import ChangeEvent, ProjectState, SyncSource
-from cp2k_studio.core.structure_bridge import StructureData, extract_structure_from_document
+from cp2k_studio.core.structure import StructureData, extract_structure_from_document
+
+from .commands import CommandStack, EditCommand
+from .engine import CP2KEngine, PathLike
+from .ops import _ControllerOperationsMixin
+from .state import ChangeEvent, ProjectState, SyncSource
 
 
 Listener = Callable[[ChangeEvent], None]
@@ -388,8 +388,8 @@ class DocumentController(_ControllerOperationsMixin):
                 break
             cur_path = ".".join(parts)
             try:
-                segs = _parse_path_segments(cur_path)
-                matches = _resolve_sections(doc, segs, create_missing=False)
+                segs = parse_path_segments(cur_path)
+                matches = resolve_sections(doc, segs, create_missing=False)
             except ValueError:
                 break
             if not matches:
@@ -406,7 +406,7 @@ class DocumentController(_ControllerOperationsMixin):
             else:
                 parent_path = ".".join(parts[:-1])
                 try:
-                    p_matches = _resolve_sections(doc, _parse_path_segments(parent_path), create_missing=False)
+                    p_matches = resolve_sections(doc, parse_path_segments(parent_path), create_missing=False)
                 except ValueError:
                     break
                 if p_matches:
@@ -492,10 +492,10 @@ class DocumentController(_ControllerOperationsMixin):
         if self.state.document is None or not section_path.strip():
             return None
         try:
-            segments = _parse_path_segments(section_path)
+            segments = parse_path_segments(section_path)
         except ValueError:
             return None
-        matches = _resolve_sections(self.state.document, segments, create_missing=False)
+        matches = resolve_sections(self.state.document, segments, create_missing=False)
         return matches[-1] if matches else None
 
     def collect_flat_parameter_map(self) -> dict[str, str]:

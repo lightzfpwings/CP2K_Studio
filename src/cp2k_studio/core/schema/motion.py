@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Tuple
 
-from .spec_model import BASIS_SET_FILE_OPTIONS, POTENTIAL_FILE_OPTIONS, ParamSpec
+from .spec_model import ParamSpec
 
 MOTION_SPECS: Tuple[ParamSpec, ...] = (
     # ---------------- MOTION.GEO_OPT ----------------

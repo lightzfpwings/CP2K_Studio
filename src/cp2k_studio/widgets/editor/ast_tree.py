@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHeaderView, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
-from cp2k_studio.core.engine import build_section_path
+from cp2k_studio.core.document import build_section_path
 from cp2k_studio.core.i18n import tr
 
 _ROLE_LINE = Qt.ItemDataRole.UserRole

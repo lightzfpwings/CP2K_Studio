@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cp2k_studio.core.cp2k_schema import (
+from cp2k_studio.core.schema import (
     ParamSpec,
     list_section_param_specs,
     lookup_param_spec,

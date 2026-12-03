@@ -9,7 +9,7 @@ uniform updates and a handful of `glDrawArrays` calls execute directly on the GP
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Sequence, Tuple
+from typing import Optional, Tuple
 
 import numpy as np
 from PySide6.QtCore import QPointF
@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QVector2D, QVector3D, QVector4D
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram
 
 from cp2k_studio.core.color_packs import get_color_pack_manager
-from cp2k_studio.core.structure_bridge import DisplayScene, get_display_radius
+from cp2k_studio.core.structure import DisplayScene, get_display_radius
 from cp2k_studio.widgets.themes import ThemeName
 from .geometry import _element_qcolor
 from .gl_shaders import (

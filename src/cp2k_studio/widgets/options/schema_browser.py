@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cp2k_studio.core.cp2k_schema import (
+from cp2k_studio.core.schema import (
     ParamSpec,
     is_equal_to_cp2k_default,
     list_all_schema_sections,

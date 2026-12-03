@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from cp2k_studio.core.i18n import tr
-from cp2k_studio.core.structure_bridge import StructureData
+from cp2k_studio.core.structure import StructureData
 from cp2k_studio.widgets.themes import make_monospace_font
 
 _FIXED_DOT_COLOR = QColor("#C67D38")

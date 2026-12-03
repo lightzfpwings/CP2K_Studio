@@ -8,7 +8,7 @@ from typing import List, Optional, Sequence, Tuple
 import numpy as np
 from PySide6.QtGui import QColor
 
-from cp2k_studio.core.structure_bridge import get_element_visuals
+from cp2k_studio.core.structure import get_element_visuals
 
 _ACCENT_LIGHT = QColor("#1E5B58")
 _ACCENT_DARK = QColor("#6FC2BC")

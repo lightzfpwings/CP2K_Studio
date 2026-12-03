@@ -7,9 +7,7 @@ from typing import List, Optional, Tuple
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QWidget
-
-from cp2k_studio.core.i18n import tr
+from PySide6.QtWidgets import QFrame
 
 @dataclass(frozen=True)
 class ExportGeometry:

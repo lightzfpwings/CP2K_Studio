@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -19,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from cp2k_studio.core.i18n import tr
-from .export_image_preview import _ASPECT_PRESETS, _FORMAT_ITEMS, _ExportPreviewWidget
+from .preview import _ASPECT_PRESETS, _FORMAT_ITEMS, _ExportPreviewWidget
 
 
 class _ExportImageUIMixin:

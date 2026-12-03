@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
-from cp2k_studio.core.state import SyncSource
+from .state import SyncSource
 
 
 @dataclass

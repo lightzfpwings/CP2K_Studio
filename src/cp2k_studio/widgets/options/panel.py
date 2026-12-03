@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -19,10 +19,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cp2k_studio.core.controller import DocumentController
-from cp2k_studio.core.cp2k_schema import ParamSpec, get_param_spec
+from cp2k_studio.core.document import DocumentController
 from cp2k_studio.core.i18n import tr
-from cp2k_studio.core.structure_bridge import format_fixed_atoms_list
+from cp2k_studio.core.schema import ParamSpec, get_param_spec
+from cp2k_studio.core.structure import format_fixed_atoms_list
 from cp2k_studio.widgets.motion import AnimatedTabWidget
 from .helpers import _wrap_scroll
 from .sync_apply import _OptionsSyncApplyMixin

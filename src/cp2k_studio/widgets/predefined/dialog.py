@@ -14,65 +14,43 @@ Provides a clean 2-tab structured parameter editor matching the right-hand 2-row
 from __future__ import annotations
 
 import copy
-from collections import Counter
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Dict
 
-from cp2k_studio.core.inp import Document, KeyValueNode, SectionNode, format_document
-from PySide6.QtCore import QLocale, QSize, Qt
-from PySide6.QtGui import QDoubleValidator, QFont
+from cp2k_studio.core.inp import Document, format_document
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QTabWidget,
-    QTreeWidget,
-    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from cp2k_studio.core import (
+from cp2k_studio.core.document import DocumentController
+from cp2k_studio.core.i18n import tr
+from cp2k_studio.core.templates import (
     DEFAULT_PRECISION_ID,
-    DocumentController,
-    ParamSpec,
     apply_precision_to_document,
-    canonical_schema_keyword,
     get_effective_mode_text,
     get_effective_precision_params,
     get_precision_preset,
     get_predefined_template,
-    is_excluded_predefined_keyword,
-    is_excluded_predefined_section,
     is_mode_template_customized,
-    is_precision_managed_keyword,
     is_precision_preset_customized,
     list_precision_presets,
     list_predefined_templates,
-    lookup_param_spec,
     restore_factory_templates,
     sanitize_cp2k_template_conflicts,
     save_mode_template_override,
     save_precision_preset_override,
-    tr,
 )
 
-from .predefined_editors import (
-    _PRECISION_GROUPS,
-    _ROLE_KIND,
-    _ROLE_SEARCH,
-    _PredefinedEditorMixin,
-    _norm_bool,
-    _parse_float,
-    _parse_int,
-)
+from .editors import _PredefinedEditorMixin
 
 
 class PredefinedParametersDialog(_PredefinedEditorMixin, QDialog):

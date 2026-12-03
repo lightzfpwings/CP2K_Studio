@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 
-from .models import IsosurfaceMesh, VolumeGridData, _next_mesh_id
+from .models import IsosurfaceMesh, VolumeGridData
 
 def _compute_cubic_upsample_dims(nx: int, ny: int, nz: int) -> Optional[Tuple[int, int, int]]:
     """Choose fast C++ cubic upsampling dimensions so even Fast/coarse grids yield smooth curved contours."""

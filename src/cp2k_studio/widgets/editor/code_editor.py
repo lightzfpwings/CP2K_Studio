@@ -9,7 +9,7 @@ from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QTextCharFormat, QTextCursor, QTextFormat
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
 
-from cp2k_studio.widgets.syntax import CP2KSyntaxHighlighter
+from .syntax import CP2KSyntaxHighlighter
 from cp2k_studio.widgets.themes import LIGHT_PALETTE, MONO_FONT_CSS, EditorPalette, make_monospace_font
 
 

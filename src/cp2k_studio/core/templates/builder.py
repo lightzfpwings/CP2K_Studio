@@ -5,16 +5,13 @@ from __future__ import annotations
 from typing import Optional
 
 from cp2k_studio.core.inp import Document, SectionNode, format_document, parse_text, set_param
-from cp2k_studio.core.structure_bridge import (
+from cp2k_studio.core.structure import (
     StructureData,
     apply_fixed_atoms_to_document,
     apply_structure_to_document,
-    format_fixed_atoms_list,
 )
-from .catalog import DEFAULT_PRECISION_ID, _TEMPLATE_BY_ID, get_predefined_template
+from .catalog import _TEMPLATE_BY_ID
 from .conflicts import (
-    _ensure_subsys_before_dft_in_force_eval,
-    _format_cell_matrix_nodes,
     merge_predefined_document_preserving_system,
     sanitize_cp2k_template_conflicts,
 )
