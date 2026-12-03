@@ -25,10 +25,8 @@ from .catalog import (
     list_precision_presets,
     list_predefined_templates,
 )
-from .conflicts import (
-    merge_predefined_document_preserving_system,
-    sanitize_cp2k_template_conflicts,
-)
+from .conflicts import sanitize_cp2k_template_conflicts
+from .merger import merge_predefined_document_preserving_system
 from .persistence import (
     apply_precision_to_document,
     default_user_templates_path,

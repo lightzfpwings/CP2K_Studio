@@ -13,7 +13,13 @@ from PySide6.QtWidgets import (
 )
 
 from cp2k_studio.core.i18n import tr
-from cp2k_studio.widgets.themes import DARK_PALETTE, MONO_FONT_CSS, EditorPalette, make_monospace_font
+from cp2k_studio.widgets.themes import (
+    DARK_PALETTE,
+    MONO_FONT_CSS,
+    EditorPalette,
+    get_font_scale,
+    make_monospace_font,
+)
 
 
 class _DiffHighlighter(QSyntaxHighlighter):
@@ -65,14 +71,16 @@ class DiffPreviewDialog(QDialog):
         summary_label.setObjectName("panelSummary")
         layout.addWidget(summary_label)
 
+        scale = get_font_scale()
+        pt = 10.5 * scale
         self.viewer = QPlainTextEdit(self)
         self.viewer.setObjectName("diffViewer")
         self.viewer.setReadOnly(True)
-        self.viewer.setFont(make_monospace_font(10.5))
+        self.viewer.setFont(make_monospace_font(10.5, scale=scale))
         self.viewer.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.viewer.setStyleSheet(
             f"QPlainTextEdit {{ background-color: {palette.background}; color: {palette.foreground};"
-            f" font-family: {MONO_FONT_CSS}; font-size: 10.5pt; font-weight: 400; }}"
+            f" font-family: {MONO_FONT_CSS}; font-size: {pt:.2f}pt; font-weight: 400; }}"
         )
         self._highlighter = _DiffHighlighter(self.viewer.document(), palette)
 

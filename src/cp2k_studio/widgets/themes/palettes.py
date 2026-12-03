@@ -20,6 +20,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
+from .font_scale import clamp_font_scale, configure_smooth_font, get_font_scale
+
 ThemeName = Literal["light", "dark"]
 
 # Typography stacks tuned for crisp Windows / macOS / Linux rendering:
@@ -27,6 +29,22 @@ ThemeName = Literal["light", "dark"]
 # - External CJK language packs lead with Medium-capable CJK sans faces (PingFang SC /
 #   HarmonyOS Sans SC / MiSans / Noto Sans SC) and cap UI emphasis weight at 500 so stock
 #   Windows Microsoft YaHei UI never jumps to its overly thick 700 Bold face.
+UI_FONT_LATIN_FAMILIES = (
+    "Segoe UI",
+    "PingFang SC",
+    "HarmonyOS Sans SC",
+    "MiSans",
+    "Noto Sans SC",
+    "Microsoft YaHei UI",
+)
+UI_FONT_CJK_FAMILIES = (
+    "PingFang SC",
+    "HarmonyOS Sans SC",
+    "MiSans",
+    "Noto Sans SC",
+    "Segoe UI",
+    "Microsoft YaHei UI",
+)
 UI_FONT_LATIN_CSS = (
     '"Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", '
     '"Microsoft YaHei UI", sans-serif'
@@ -40,17 +58,37 @@ MONO_FONT_FAMILIES = ("Cascadia Mono", "Consolas", "JetBrains Mono", "Courier Ne
 MONO_FONT_CSS = '"Cascadia Mono", "Consolas", "JetBrains Mono", monospace'
 
 
+def make_ui_font(
+    point_size: float = 10.2,
+    weight: QFont.Weight = QFont.Weight.Normal,
+    *,
+    prefer_cjk: bool = False,
+    scale: float | None = None,
+) -> QFont:
+    """Create a smooth antialiased cross-platform UI sans-serif QFont."""
+    s = get_font_scale() if scale is None else clamp_font_scale(scale)
+    font = QFont()
+    font.setFamilies(list(UI_FONT_CJK_FAMILIES if prefer_cjk else UI_FONT_LATIN_FAMILIES))
+    font.setStyleHint(QFont.StyleHint.SansSerif)
+    font.setPointSizeF(max(5.5, float(point_size) * s))
+    font.setWeight(weight)
+    return configure_smooth_font(font)
+
+
 def make_monospace_font(
     point_size: float = 10.5,
     weight: QFont.Weight = QFont.Weight.Normal,
+    *,
+    scale: float | None = None,
 ) -> QFont:
-    """Create a cross-platform crisp monospace QFont with reliable Windows fallback."""
+    """Create a smooth antialiased cross-platform monospace QFont with reliable Windows fallback."""
+    s = get_font_scale() if scale is None else clamp_font_scale(scale)
     font = QFont()
     font.setFamilies(list(MONO_FONT_FAMILIES))
     font.setStyleHint(QFont.StyleHint.Monospace)
-    font.setPointSizeF(point_size)
+    font.setPointSizeF(max(5.5, float(point_size) * s))
     font.setWeight(weight)
-    return font
+    return configure_smooth_font(font)
 
 
 def _resolve_icons_dir() -> Path:

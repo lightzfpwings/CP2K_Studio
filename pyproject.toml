@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cp2k-studio"
-version = "0.2.0"
+version = "0.3.0"
 description = "Modern cross-platform GUI studio for CP2K input editing, 3D visualization, and result analysis"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -42,6 +42,9 @@ analysis = [
     "pyqtgraph>=0.13.0",
     "matplotlib>=3.8.0",
 ]
+
+[project.scripts]
+cp2k-studio-cli = "cp2k_studio.cli:main"
 
 [project.gui-scripts]
 cp2k-studio = "cp2k_studio.app:main"

@@ -10,7 +10,14 @@ from PySide6.QtGui import QColor, QPainter, QTextCharFormat, QTextCursor, QTextF
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
 
 from .syntax import CP2KSyntaxHighlighter
-from cp2k_studio.widgets.themes import LIGHT_PALETTE, MONO_FONT_CSS, EditorPalette, make_monospace_font
+from cp2k_studio.widgets.themes import (
+    LIGHT_PALETTE,
+    MONO_FONT_CSS,
+    EditorPalette,
+    clamp_font_scale,
+    get_font_scale,
+    make_monospace_font,
+)
 
 
 class _LineNumberArea(QWidget):
@@ -35,11 +42,12 @@ class CP2KCodeEditor(QPlainTextEdit):
         super().__init__(parent)
         self.setObjectName("codeEditor")
         self._palette: EditorPalette = LIGHT_PALETTE
+        self._font_scale: float = get_font_scale()
         self._suppress_signal = False
         self._line_severities: Dict[int, str] = {}
         self._diagnostics: List[Diagnostic] = []
 
-        self.setFont(make_monospace_font(10.5))
+        self.setFont(make_monospace_font(10.5, scale=self._font_scale))
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 2)
 
@@ -62,15 +70,21 @@ class CP2KCodeEditor(QPlainTextEdit):
     # ------------------------------------------------------------------
     # Theme & Visuals
     # ------------------------------------------------------------------
+    def set_font_scale(self, scale: float) -> None:
+        self._font_scale = clamp_font_scale(scale)
+        self.apply_palette(self._palette)
+
     def apply_palette(self, palette: EditorPalette) -> None:
         self._palette = palette
+        pt = 10.5 * self._font_scale
+        self.setFont(make_monospace_font(10.5, scale=self._font_scale))
         self.setStyleSheet(
             f"QPlainTextEdit {{"
             f" background-color: {palette.background};"
             f" color: {palette.foreground};"
             f" border: 0px;"
             f" font-family: {MONO_FONT_CSS};"
-            f" font-size: 10.5pt;"
+            f" font-size: {pt:.2f}pt;"
             f" font-weight: 400;"
             f" selection-background-color: {palette.accent_fg};"
             f" selection-color: #ffffff;"
@@ -171,6 +185,9 @@ class CP2KCodeEditor(QPlainTextEdit):
 
     def paint_line_number_area(self, event) -> None:
         painter = QPainter(self._line_number_area)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        painter.setFont(self.font())
         painter.fillRect(event.rect(), QColor(self._palette.gutter_bg))
 
         block = self.firstVisibleBlock()

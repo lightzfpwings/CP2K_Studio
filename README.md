@@ -22,6 +22,10 @@ Built with **PySide6 (Qt 6)**, **OpenGL 3.3+**, **VTK**, **ASE**, **NumPy**, and
 - **Visual Calculation Setup & Official CP2K Parameter Tree**
   - Curated tabs for **Task & DFT**, **Grid & SCF**, **Motion & Fix**, **Basis & Potential**, **Advanced AST Inspector**, and **All Parameters (CP2K)** with default-omission semantics (default values stay out of `.inp`; non-default edits sync losslessly).
   - Live syntax highlighting, real-time CP2K 2026 diagnostics, automatic CP2K keyword abbreviations, and full `Ctrl+Z` / `Ctrl+Y` undo/redo.
+- **Smooth Antialiased UI & Display Font Scaling**
+  - Continuously scales all UI typography, code editor fonts, inspector/schema tables, and 3D viewport HUD/atom labels across **75%–160%** with subpixel antialiasing and optically centered geometric vector toolbar controls (`Ctrl++`, `Ctrl+-`, `Ctrl+0`, or the View menu slider).
+- **Complete Headless CLI (`cp2k-studio <cmd>` / `cp2k-studio-cli <cmd>`)**
+  - Every CP2K Studio capability is scriptable from the terminal with `--json` output support: `inspect`, `validate`, `format`, `abbreviate`, `expand`, `param`, `ast`, `template`, `schema`, `structure`, `packs`, `volumetric`, and offscreen 3D `render` (`PNG / JPG / BMP / PDF`).
 - **Extensible Language & Atom Color Packs**
   - Built-in English UI plus external JSON language packs (includes Simplified Chinese [`language_packs/zh_CN.json`](language_packs/zh_CN.json)) and external atom color packs.
   - Warm Alabaster Light Theme (default) and Warm Obsidian Dark Theme.
@@ -53,12 +57,14 @@ pip install -e ".[dev]"
 
 ```bash
 pip install -e ".[packaging]"
-python packaging/build_release.py --version v0.2.0
+python packaging/build_release.py --version v0.3.0
 ```
 
 ---
 
 ## Quick Start
+
+### Desktop GUI
 
 ```bash
 # Launch CP2K Studio
@@ -70,9 +76,43 @@ cp2k-studio path/to/structure.cif
 cp2k-studio path/to/orbitals.molden
 cp2k-studio path/to/density.cube
 
-# Launch with Simplified Chinese language pack or dark theme
-cp2k-studio --lang zh_CN
-cp2k-studio --theme dark
+# Launch with Simplified Chinese language pack, dark theme, or smooth font scaling
+cp2k-studio --lang zh_CN --theme dark --font-scale 120%
+```
+
+### Headless CLI (Full Feature Parity)
+
+All features are also available headlessly via `cp2k-studio <command>`, `cp2k-studio-cli <command>`, or `python -m cp2k_studio <command>`:
+
+```bash
+# Inspect, validate, format, abbreviate, expand, or edit CP2K .inp files losslessly
+cp2k-studio inspect input.inp --json
+cp2k-studio validate input.inp --strict
+cp2k-studio format input.inp --diff
+cp2k-studio abbreviate input.inp -o input_abbr.inp
+cp2k-studio expand input.inp --var CUTOFF=500 -o expanded.inp
+cp2k-studio param set input.inp FORCE_EVAL.DFT.MGRID.CUTOFF 600 -i
+cp2k-studio ast input.inp --json
+
+# Generate CP2K 2026 templates & query the official CP2K parameter schema
+cp2k-studio template list
+cp2k-studio template generate geo_opt --precision accurate --structure mol.xyz --cubic-cell 6.0 -o opt.inp
+cp2k-studio schema search cutoff
+cp2k-studio schema info FORCE_EVAL.DFT.MGRID.CUTOFF
+cp2k-studio schema basis O
+cp2k-studio schema potential O --xc PBE
+
+# Convert structures, edit &FIXED_ATOMS, measure geometry, and manage packs
+cp2k-studio structure info water.inp
+cp2k-studio structure convert crystal.cif crystal.inp --template cell_opt
+cp2k-studio structure fix water.inp --atoms 1,2 --components XYZ -i
+cp2k-studio structure measure water.inp --atoms 2,1,3
+cp2k-studio packs list
+
+# Evaluate MOLDEN orbitals, export CUBE grids, and render 3D PNG/PDF headlessly
+cp2k-studio volumetric info orbitals.molden
+cp2k-studio volumetric eval orbitals.molden --mo homo --quality fine -o homo.cube
+cp2k-studio render orbitals.molden -o homo.png --mo homo --width 1600 --height 1200 --axes --overlay
 ```
 
 ---
@@ -92,21 +132,23 @@ All unit and headless PySide6 GUI integration tests run cleanly in offscreen mod
 ```text
 CP2K_Studio/
 ├── src/cp2k_studio/
-│   ├── core/               # Pure-Python domain layer (strict acyclic DAG, zero Qt dependencies)
+│   ├── core/               # Pure-Python domain layer (strict acyclic DAG, <= 400 lines/file, zero Qt)
 │   │   ├── i18n/           # Localization manager & built-in English defaults
-│   │   ├── color_packs.py  # Extensible CPK atom color pack manager
+│   │   ├── color_packs/    # Extensible CPK atom color pack manager
 │   │   ├── inp/            # Pure-stdlib CP2K AST parser, preprocessor, lossless editor & CP2K 2026 validator
 │   │   ├── structure/      # Atomic structure models, format readers, PBC topology & CP2K AST sync
 │   │   ├── schema/         # CP2K 2026 parameter registry, basis/potential suggestions & abbreviations
-│   │   ├── volumetric/     # Native MOLDEN orbital evaluator & CUBE isosurface extractor
+│   │   ├── volumetric/     # Native MOLDEN orbital evaluator, CUBE reader/writer & VTK isosurface extractor
 │   │   ├── templates/      # Multiwfn-style predefined modes, precision tiers & conflict shield
 │   │   ├── io.py           # Unified file detection & structure/CP2K/volumetric I/O dispatcher
 │   │   └── document/       # SSOT ProjectState, CommandStack, CP2KEngine & DocumentController
-│   ├── widgets/            # Independent PySide6 feature packages
-│   │   ├── themes/         # Warm Alabaster/Obsidian palettes, QSS & icons
+│   ├── cli/                # Modular headless CLI exposing 100% of CP2K Studio features
+│   ├── widgets/            # Independent PySide6 feature packages (all files <= 400 lines)
+│   │   ├── themes/         # Unified palettes, QSS tokens/views, antialiased font scaling & vector icons
 │   │   ├── editor/         # Code editor, syntax highlighter, AST tree, inspector, diagnostics & diff
 │   │   ├── options/        # Curated Calculation Setup tabs & full CP2K Schema Browser
 │   │   ├── predefined/     # Predefined template/precision dialog, typed editors & PresetsBar
+│   │   ├── structure_panel/# Atomic coordinate table, fixed-atom toggles & structure I/O actions
 │   │   ├── export_image/   # High-DPI image export dialog & live framing preview
 │   │   ├── viewport/       # Hardware OpenGL GLSL / CPU raster 3D structure & isosurface renderer
 │   │   └── main_window/    # Top-level application shell assembling feature panels

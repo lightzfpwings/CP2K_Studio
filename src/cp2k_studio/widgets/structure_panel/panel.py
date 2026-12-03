@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QShowEvent
+from PySide6.QtGui import QMouseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -22,10 +22,15 @@ from PySide6.QtWidgets import (
 
 from cp2k_studio.core.i18n import tr
 from cp2k_studio.core.structure import StructureData
-from cp2k_studio.widgets.themes import make_monospace_font
+from cp2k_studio.widgets.themes import clamp_font_scale, get_font_scale, make_monospace_font
 
-_FIXED_DOT_COLOR = QColor("#C67D38")
-_ATOM_COL_WEIGHTS: Tuple[int, ...] = (1, 1, 2, 2, 2, 1, 1)
+from .table_helpers import (
+    ATOM_COL_WEIGHTS,
+    choose_fitted_font_pt,
+    compute_structure_sig,
+    make_coord_font,
+    populate_atom_table,
+)
 
 
 class StructurePanel(QWidget):
@@ -51,7 +56,6 @@ class StructurePanel(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
-        # Quick Structure I/O buttons (strictly equal size 1:1)
         btn_row = QHBoxLayout()
         btn_row.setSpacing(6)
         self.btn_import = QPushButton(self)
@@ -67,7 +71,6 @@ class StructurePanel(QWidget):
         btn_row.addWidget(self.btn_export, 1)
         layout.addLayout(btn_row)
 
-        # Clean flat editorial summary card
         card = QFrame(self)
         card.setObjectName("infoCard")
         grid = QGridLayout(card)
@@ -105,11 +108,12 @@ class StructurePanel(QWidget):
         ):
             val_lbl.setAlignment(right_align)
 
-        self._idx_font = make_monospace_font(8.8)
-        self._coord_font = self._make_coord_font(7.6)
-        self._charge_font = self._make_coord_font(6.2)
+        self._font_scale: float = get_font_scale()
+        self._idx_font = make_monospace_font(8.8, scale=self._font_scale)
+        self._coord_font = make_coord_font(7.6 * self._font_scale)
+        self._charge_font = make_coord_font(6.2 * self._font_scale)
 
-        rows = [
+        rows = (
             ("structure.row.formula", self.lbl_formula),
             ("structure.row.atoms", self.lbl_counts),
             ("structure.row.pbc", self.lbl_pbc),
@@ -118,7 +122,7 @@ class StructurePanel(QWidget):
             ("structure.row.volume", self.lbl_volume),
             ("structure.row.species", self.lbl_species),
             ("structure.row.source", self.lbl_source),
-        ]
+        )
         for r_idx, (key, widget) in enumerate(rows):
             lbl = QLabel(card)
             lbl.setObjectName("muted")
@@ -132,8 +136,6 @@ class StructurePanel(QWidget):
         self.lbl_list_header.setObjectName("muted")
         layout.addWidget(self.lbl_list_header)
 
-        # 7-column coordinate table with locked 1:1:2:2:2:1:1 width proportions:
-        # No. | Elem | X | Y | Z | Fix? | Charge
         self.atom_table = QTableWidget(0, 7, self)
         self.atom_table.setObjectName("atomTable")
         self.atom_table.setAlternatingRowColors(True)
@@ -157,30 +159,31 @@ class StructurePanel(QWidget):
 
         self.retranslate_ui()
 
-    @staticmethod
-    def _make_coord_font(point_size: float) -> QFont:
-        font = QFont()
-        font.setFamilies(["Consolas", "Cascadia Mono", "JetBrains Mono", "Courier New"])
-        font.setStyleHint(QFont.StyleHint.Monospace)
-        font.setPointSizeF(point_size)
-        font.setWeight(QFont.Weight.Normal)
-        return font
+    def set_font_scale(self, scale: float) -> None:
+        self._font_scale = clamp_font_scale(scale)
+        self._idx_font = make_monospace_font(8.8, scale=self._font_scale)
+        self._coord_font_width_cache.clear()
+        self._charge_font_width_cache.clear()
+        self.atom_table.verticalHeader().setDefaultSectionSize(max(22, int(round(28 * self._font_scale))))
+        for row in range(self.atom_table.rowCount()):
+            idx_item = self.atom_table.item(row, 0)
+            if idx_item is not None:
+                idx_item.setFont(self._idx_font)
+        self.apply_atom_table_column_widths()
 
     def _fit_coord_font_to_width(self, col_width: int) -> None:
-        """Choose the largest crisp monospace size that fits 8-decimal signed coords without ellipsis."""
-        target_px = max(40, col_width - 6)
-        chosen_pt = self._coord_font_width_cache.get(target_px)
-        if chosen_pt is None:
-            chosen_pt = 6.0
-            for pt in (9.2, 8.8, 8.4, 8.0, 7.6, 7.2, 6.8, 6.5, 6.2, 6.0):
-                fm = QFontMetrics(self._make_coord_font(pt))
-                if fm.horizontalAdvance("-12.34567890") <= target_px:
-                    chosen_pt = pt
-                    break
-            self._coord_font_width_cache[target_px] = chosen_pt
+        chosen_pt = choose_fitted_font_pt(
+            max(40, col_width - 6),
+            self._coord_font_width_cache,
+            self._font_scale,
+            "-12.34567890",
+            (9.2, 8.8, 8.4, 8.0, 7.6, 7.2, 6.8, 6.5, 6.2, 6.0, 5.6, 5.2),
+            6.0,
+            5.2,
+        )
         if abs(self._coord_font.pointSizeF() - chosen_pt) < 0.05:
             return
-        self._coord_font = self._make_coord_font(chosen_pt)
+        self._coord_font = make_coord_font(chosen_pt)
         for row in range(self.atom_table.rowCount()):
             for col in (2, 3, 4):
                 item = self.atom_table.item(row, col)
@@ -188,32 +191,29 @@ class StructurePanel(QWidget):
                     item.setFont(self._coord_font)
 
     def _fit_charge_font_to_width(self, col_width: int) -> None:
-        """Choose the largest crisp monospace size that fits signed partial charges without ellipsis."""
-        target_px = max(20, col_width - 7)
-        chosen_pt = self._charge_font_width_cache.get(target_px)
-        if chosen_pt is None:
-            chosen_pt = 5.4
-            for pt in (8.4, 8.0, 7.6, 7.2, 6.8, 6.4, 6.0, 5.8, 5.6, 5.4):
-                fm = QFontMetrics(self._make_coord_font(pt))
-                if fm.horizontalAdvance("-0.00") <= target_px:
-                    chosen_pt = pt
-                    break
-            self._charge_font_width_cache[target_px] = chosen_pt
+        chosen_pt = choose_fitted_font_pt(
+            max(20, col_width - 7),
+            self._charge_font_width_cache,
+            self._font_scale,
+            "-0.00",
+            (8.4, 8.0, 7.6, 7.2, 6.8, 6.4, 6.0, 5.8, 5.6, 5.4, 5.0),
+            5.4,
+            5.0,
+        )
         if abs(self._charge_font.pointSizeF() - chosen_pt) < 0.05:
             return
-        self._charge_font = self._make_coord_font(chosen_pt)
+        self._charge_font = make_coord_font(chosen_pt)
         for row in range(self.atom_table.rowCount()):
             item = self.atom_table.item(row, 6)
             if item is not None and item.text() != "—":
                 item.setFont(self._charge_font)
 
     def apply_atom_table_column_widths(self) -> None:
-        """Apply locked 1:1:2:2:2:1:1 column width ratio against current table viewport width."""
         avail = self.atom_table.viewport().width()
         if avail <= 0:
             return
-        total_w = sum(_ATOM_COL_WEIGHTS)
-        widths = [avail * w // total_w for w in _ATOM_COL_WEIGHTS]
+        total_w = sum(ATOM_COL_WEIGHTS)
+        widths = [avail * w // total_w for w in ATOM_COL_WEIGHTS]
         rem = avail - sum(widths)
         for k in range(rem):
             widths[2 + (k % 3)] += 1
@@ -235,10 +235,7 @@ class StructurePanel(QWidget):
                     idx = self.atom_table.indexAt(event.position().toPoint())
                     sel_model = self.atom_table.selectionModel()
                     sel_rows = [r.row() for r in sel_model.selectedRows()] if sel_model else []
-                    if idx.isValid() and sel_rows == [idx.row()]:
-                        self._toggle_deselect_row = idx.row()
-                    else:
-                        self._toggle_deselect_row = None
+                    self._toggle_deselect_row = idx.row() if (idx.isValid() and sel_rows == [idx.row()]) else None
                 else:
                     self._toggle_deselect_row = None
             elif etype == QEvent.Type.MouseButtonRelease and isinstance(event, QMouseEvent):
@@ -268,18 +265,18 @@ class StructurePanel(QWidget):
             lbl.setText(tr(key))
         self.lbl_list_header.setText(tr("structure.list_header"))
 
-        headers = [
-            (tr("structure.col.index"), Qt.AlignmentFlag.AlignCenter),
-            (tr("structure.col.element"), Qt.AlignmentFlag.AlignCenter),
-            (tr("structure.col.x"), Qt.AlignmentFlag.AlignCenter),
-            (tr("structure.col.y"), Qt.AlignmentFlag.AlignCenter),
-            (tr("structure.col.z"), Qt.AlignmentFlag.AlignCenter),
-            (tr("structure.col.fixed"), Qt.AlignmentFlag.AlignCenter),
-            (tr("structure.col.charge"), Qt.AlignmentFlag.AlignCenter),
-        ]
-        for col, (text, align) in enumerate(headers):
-            hdr_item = QTableWidgetItem(text)
-            hdr_item.setTextAlignment(align)
+        keys = (
+            "structure.col.index",
+            "structure.col.element",
+            "structure.col.x",
+            "structure.col.y",
+            "structure.col.z",
+            "structure.col.fixed",
+            "structure.col.charge",
+        )
+        for col, key in enumerate(keys):
+            hdr_item = QTableWidgetItem(tr(key))
+            hdr_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.atom_table.setHorizontalHeaderItem(col, hdr_item)
 
         self._last_structure_sig = None
@@ -287,16 +284,7 @@ class StructurePanel(QWidget):
         self.apply_atom_table_column_widths()
 
     def set_structure(self, structure: StructureData) -> None:
-        sig = (
-            structure.natoms,
-            tuple(structure.symbols),
-            structure.pbc,
-            frozenset(structure.fixed_indices),
-            tuple(structure.charges),
-            structure.source_note,
-            structure.positions.tobytes() if structure.natoms else b"",
-            structure.cell.tobytes() if (structure.has_cell and structure.cell is not None) else b"",
-        )
+        sig = compute_structure_sig(structure)
         self._structure = structure
         self.btn_export.setEnabled(structure.natoms > 0)
         if sig == self._last_structure_sig:
@@ -332,51 +320,16 @@ class StructurePanel(QWidget):
             "  ".join(f"{el}×{cnt}" for el, cnt in sorted(counts.items())) if counts else "—"
         )
 
-        fixed_mark = tr("structure.fixed_mark")
-        fixed_tip = tr("structure.fixed_tooltip")
-        right_align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        center_align = Qt.AlignmentFlag.AlignCenter
-
         self._syncing_selection = True
         self.atom_table.setUpdatesEnabled(False)
         try:
-            self.atom_table.setRowCount(structure.natoms)
-            for idx in range(structure.natoms):
-                sym = structure.symbols[idx]
-                pos = structure.positions[idx]
-                is_fix = idx in structure.fixed_indices
-                q_val = structure.charges[idx] if idx < len(structure.charges) else None
-                q_text = f"{q_val:+.2f}" if q_val is not None else "—"
-                vals = [
-                    str(idx + 1),
-                    sym,
-                    f"{pos[0]:.8f}",
-                    f"{pos[1]:.8f}",
-                    f"{pos[2]:.8f}",
-                    fixed_mark if is_fix else "",
-                    q_text,
-                ]
-                for col, text in enumerate(vals):
-                    item = QTableWidgetItem(text)
-                    if col == 0:
-                        item.setFont(self._idx_font)
-                        item.setTextAlignment(center_align)
-                    elif col in (2, 3, 4):
-                        item.setFont(self._coord_font)
-                        item.setTextAlignment(right_align)
-                        item.setToolTip(f"{text} Å")
-                    elif col == 6:
-                        item.setFont(self._charge_font if q_val is not None else self._idx_font)
-                        item.setTextAlignment(center_align)
-                        if q_val is not None:
-                            item.setToolTip(f"{q_val:+.4f} e")
-                    else:
-                        item.setTextAlignment(center_align)
-                    if col == 5 and is_fix:
-                        item.setFont(self._idx_font)
-                        item.setForeground(_FIXED_DOT_COLOR)
-                        item.setToolTip(fixed_tip)
-                    self.atom_table.setItem(idx, col, item)
+            populate_atom_table(
+                self.atom_table,
+                structure,
+                idx_font=self._idx_font,
+                coord_font=self._coord_font,
+                charge_font=self._charge_font,
+            )
         finally:
             self.atom_table.setUpdatesEnabled(True)
             self._syncing_selection = False

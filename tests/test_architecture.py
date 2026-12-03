@@ -38,7 +38,7 @@ def _scan_modules() -> Tuple[
     for path in sorted(SRC_ROOT.rglob("*.py")):
         rel = path.relative_to(SRC_ROOT)
         lines = path.read_text(encoding="utf-8").splitlines()
-        if len(lines) > 600:
+        if len(lines) > 400:
             oversized.append((str(rel), len(lines)))
 
         mod_name = "cp2k_studio." + ".".join(rel.with_suffix("").parts)
@@ -77,7 +77,7 @@ def _scan_modules() -> Tuple[
         module_imports[mod_name] = sorted(imports)
         if mod_name.startswith("cp2k_studio.core"):
             for imp in imports:
-                if imp.startswith("cp2k_studio.widgets"):
+                if imp.startswith("cp2k_studio.widgets") or imp.startswith("cp2k_studio.cli"):
                     core_to_widgets.append((mod_name, imp))
 
     return module_imports, core_to_widgets, private_cross, oversized
@@ -147,6 +147,20 @@ def test_feature_widget_packages_are_mutually_independent() -> None:
     assert violations == [], f"Feature widget packages must not depend on each other: {violations}"
 
 
-def test_all_source_files_stay_modular_under_600_lines() -> None:
+def test_all_source_files_stay_modular_under_400_lines() -> None:
     _, _, _, oversized = _scan_modules()
-    assert oversized == [], f"Source files exceeding 600 lines: {oversized}"
+    assert oversized == [], f"Source files exceeding 400 lines: {oversized}"
+
+
+def test_cli_pure_python_commands_stay_widget_free() -> None:
+    module_imports, _, _, _ = _scan_modules()
+    violations: List[Tuple[str, str]] = []
+    for mod_name, imps in module_imports.items():
+        if not mod_name.startswith("cp2k_studio.cli"):
+            continue
+        if mod_name == "cp2k_studio.cli.cmd_volumetric":
+            continue
+        for imp in imps:
+            if imp.startswith("cp2k_studio.widgets"):
+                violations.append((mod_name, imp))
+    assert violations == [], f"Pure-Python CLI modules must not import widgets: {violations}"

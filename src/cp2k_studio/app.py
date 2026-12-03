@@ -7,18 +7,14 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from PySide6.QtWidgets import QApplication
-
 from cp2k_studio import __version__
+from cp2k_studio.cli import CLI_SUBCOMMANDS, run_cli, should_dispatch_cli
 from cp2k_studio.core import (
     CP2KEngine,
     DocumentController,
     get_color_pack_manager,
     get_language_manager,
 )
-from cp2k_studio.widgets.main_window import MainWindow
-from cp2k_studio.widgets.themes import load_app_icon
-from cp2k_studio.widgets.viewport.gpu_backend import configure_qt_graphics
 
 
 def _configure_windows_app_id() -> None:
@@ -34,9 +30,14 @@ def _configure_windows_app_id() -> None:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
+    cmds = ", ".join(sorted(CLI_SUBCOMMANDS))
     parser = argparse.ArgumentParser(
         prog="cp2k-studio",
-        description="CP2K Studio — structure-first graphical workbench for CP2K.",
+        description="CP2K Studio — structure-first graphical workbench and headless CLI for CP2K.",
+        epilog=(
+            f"Headless CLI commands (also available via `cp2k-studio-cli`): {cmds}.\n"
+            "Run `cp2k-studio <command> --help` for subcommand options."
+        ),
     )
     parser.add_argument(
         "input_file",
@@ -82,6 +83,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="3D viewport render mode: auto (Intel/AMD/NVIDIA GPU with safe fallback), opengl, or software.",
     )
     parser.add_argument(
+        "--font-scale",
+        default=None,
+        help="Initial smooth UI & display font scale (e.g. 1.2 or 120%%; range 75%%–160%%).",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"CP2K Studio {__version__}",
@@ -90,8 +96,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if should_dispatch_cli(raw_argv):
+        return run_cli(raw_argv, prog="cp2k-studio")
+
     parser = build_arg_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
+    args = parser.parse_args(raw_argv)
+
+    from PySide6.QtWidgets import QApplication
+
+    from cp2k_studio.widgets.main_window import MainWindow
+    from cp2k_studio.widgets.themes import load_app_icon, parse_font_scale_arg
+    from cp2k_studio.widgets.viewport.gpu_backend import configure_qt_graphics
 
     lang_mgr = get_language_manager()
     explicit_lang: Optional[str] = None
@@ -125,12 +141,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     engine = CP2KEngine(schema_path=args.schema)
     controller = DocumentController(engine=engine, preserve_comments=False, use_abbreviations=True)
+    explicit_font_scale = parse_font_scale_arg(args.font_scale) if args.font_scale is not None else None
     window = MainWindow(
         controller=controller,
         initial_theme=args.theme,
         initial_language=explicit_lang,
         initial_render_mode=args.render_mode,
         initial_color_pack=explicit_color,
+        initial_font_scale=explicit_font_scale,
     )
     window.show()
     if args.input_file:

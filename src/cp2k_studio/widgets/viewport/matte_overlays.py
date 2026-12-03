@@ -1,69 +1,22 @@
-"""Obstacle-avoiding labels, selection measurements, overlay text, and axes triad."""
+"""Selection halos, obstacle-avoiding labels, overlay HUD text, and XYZ axes triad."""
 
 from __future__ import annotations
 
 import math
-from typing import List, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QRadialGradient
 
 from cp2k_studio.core.i18n import tr
+
 from .geometry import _FIXED_RING
+from .label_placer import find_clear_label_rect
 
 
 class _MatteOverlaysMixin:
     """Renders collision-avoiding bond/angle labels, status overlays, and XYZ axes triad."""
-
-    @staticmethod
-    def _point_to_rect_dist(px: float, py: float, rx: float, ry: float, rw: float, rh: float) -> float:
-        cx = min(max(px, rx), rx + rw)
-        cy = min(max(py, ry), ry + rh)
-        return math.hypot(px - cx, py - cy)
-
-    @staticmethod
-    def _seg_to_rect_dist(
-        x0: float,
-        y0: float,
-        x1: float,
-        y1: float,
-        rx: float,
-        ry: float,
-        rw: float,
-        rh: float,
-    ) -> float:
-        """Accurate minimum Euclidean distance between a 2D bond segment and a label box."""
-        cx = rx + rw * 0.5
-        cy = ry + rh * 0.5
-        dx = x1 - x0
-        dy = y1 - y0
-        denom = dx * dx + dy * dy
-        if denom < 1e-9:
-            return _MatteOverlaysMixin._point_to_rect_dist(x0, y0, rx, ry, rw, rh)
-
-        # Sample closest point to box center, endpoints, interior quarters, and box corner projections
-        ts = [
-            0.0,
-            0.25,
-            0.5,
-            0.75,
-            1.0,
-            min(1.0, max(0.0, ((cx - x0) * dx + (cy - y0) * dy) / denom)),
-        ]
-        for corner_x, corner_y in ((rx, ry), (rx + rw, ry), (rx, ry + rh), (rx + rw, ry + rh)):
-            ts.append(min(1.0, max(0.0, ((corner_x - x0) * dx + (corner_y - y0) * dy) / denom)))
-
-        best = float("inf")
-        for t in ts:
-            px = x0 + dx * t
-            py = y0 + dy * t
-            d = _MatteOverlaysMixin._point_to_rect_dist(px, py, rx, ry, rw, rh)
-            if d < best:
-                best = d
-                if best == 0.0:
-                    return 0.0
-        return best
 
     def _find_clear_label_rect(
         self,
@@ -76,115 +29,20 @@ class _MatteOverlaysMixin:
         ring_pad: float,
         placed_rects: Sequence[QRectF],
     ) -> Tuple[QRectF, float]:
-        """Choose a label rectangle around `(sx, sy)` that avoids atoms, bonds, HUD, and other labels."""
-        w, h = float(self.width()), float(self.height())
-        hx, hy = lw * 0.5, lh * 0.5
-        search_r = sr + ring_pad + max(lw, lh) + 32.0
-
-        # Pre-filter local obstacles for O(1) scoring per label even on large COF/MOF structures
-        local_atoms = [
-            (ax, ay, ar)
-            for ax, ay, ar in self._projected_atoms_all
-            if abs(ax - sx) <= search_r + ar and abs(ay - sy) <= search_r + ar
-        ]
-        local_bonds = [
-            (bx0, by0, bx1, by1, br)
-            for bx0, by0, bx1, by1, br in self._projected_bond_segs
-            if max(bx0, bx1) + br >= sx - search_r
-            and min(bx0, bx1) - br <= sx + search_r
-            and max(by0, by1) + br >= sy - search_r
-            and min(by0, by1) - br <= sy + search_r
-        ]
-        local_placed = [
-            pr for pr in placed_rects
-            if abs(pr.center().x() - sx) <= search_r + pr.width()
-            and abs(pr.center().y() - sy) <= search_r + pr.height()
-        ]
-
-        # Preferred angles in screen space (-90 = above atom, 0 = right, +90 = below, 180 = left)
-        angles_deg = (
-            -90.0, -45.0, -135.0, 0.0, 180.0, 45.0, 135.0, 90.0,
-            -67.5, -112.5, -22.5, -157.5, 22.5, 157.5, 67.5, 112.5,
+        return find_clear_label_rect(
+            canvas_w=float(self.width()),
+            canvas_h=float(self.height()),
+            sx=sx,
+            sy=sy,
+            sr=sr,
+            lw=lw,
+            lh=lh,
+            ring_pad=ring_pad,
+            font_scale=float(getattr(self, "_font_scale", 1.0)),
+            atoms_all=self._projected_atoms_all,
+            bond_segs=self._projected_bond_segs,
+            placed_rects=placed_rects,
         )
-        hud_top = QRectF(0.0, 0.0, 320.0, 56.0)
-        hud_triad = QRectF(max(0.0, w - 92.0), max(0.0, h - 92.0), 92.0, 92.0)
-
-        best_rect = QRectF(sx - hx, sy - sr - ring_pad - 6.0 - lh, lw, lh)
-        best_total = float("inf")
-        best_overlap = float("inf")
-
-        for ring_idx, gap in enumerate((5.5, 13.0)):
-            r_ring = sr + ring_pad + gap
-            for ang_idx, deg in enumerate(angles_deg):
-                rad = math.radians(deg)
-                cos_t = math.cos(rad)
-                sin_t = math.sin(rad)
-                m = max(abs(cos_t), abs(sin_t), 1e-6)
-                ux = cos_t / m
-                uy = sin_t / m
-                cx = sx + cos_t * r_ring + ux * hx
-                cy = sy + sin_t * r_ring + uy * hy
-                rx = cx - hx
-                ry = cy - hy
-                cand = QRectF(rx, ry, lw, lh)
-
-                overlap_cost = 0.0
-                # 1. Keep inside canvas margins
-                if rx < 6.0:
-                    overlap_cost += 400.0 * (6.0 - rx)
-                if ry < 6.0:
-                    overlap_cost += 400.0 * (6.0 - ry)
-                if rx + lw > w - 6.0:
-                    overlap_cost += 400.0 * (rx + lw - (w - 6.0))
-                if ry + lh > h - 6.0:
-                    overlap_cost += 400.0 * (ry + lh - (h - 6.0))
-
-                # 2. Avoid all rendered atom spheres
-                for ax, ay, ar in local_atoms:
-                    d = self._point_to_rect_dist(ax, ay, rx, ry, lw, lh)
-                    if d < ar + 3.0:
-                        pen = (ar + 3.0) - d
-                        overlap_cost += 120.0 * pen * pen
-
-                # 3. Avoid all rendered bond cylinders
-                for bx0, by0, bx1, by1, br in local_bonds:
-                    pad = br + 3.0
-                    if max(bx0, bx1) + pad < rx or min(bx0, bx1) - pad > rx + lw:
-                        continue
-                    if max(by0, by1) + pad < ry or min(by0, by1) - pad > ry + lh:
-                        continue
-                    d = self._seg_to_rect_dist(bx0, by0, bx1, by1, rx, ry, lw, lh)
-                    if d < pad:
-                        pen = pad - d
-                        overlap_cost += 90.0 * pen * pen
-
-                # 4. Avoid other placed labels
-                for pr in local_placed:
-                    exp_pr = pr.adjusted(-2.0, -2.0, 2.0, 2.0)
-                    if cand.intersects(exp_pr):
-                        inter = cand.intersected(exp_pr)
-                        overlap_cost += 80.0 * (inter.width() * inter.height() + 8.0)
-
-                # 5. Gently avoid HUD text & bottom-right XYZ triad
-                if cand.intersects(hud_top) or cand.intersects(hud_triad):
-                    overlap_cost += 250.0
-
-                # Subtle aesthetic preference for Ring 1 and clean top/diagonal cardinal directions
-                tie_bias = ring_idx * 4.0 + ang_idx * 0.05
-                total = overlap_cost + tie_bias
-                if total < best_total:
-                    best_total = total
-                    best_overlap = overlap_cost
-                    best_rect = cand
-                    if overlap_cost == 0.0 and ring_idx == 0 and ang_idx == 0:
-                        return best_rect, 0.0
-            if best_overlap == 0.0:
-                return best_rect, 0.0
-
-        # Clamp strictly into canvas if every candidate was tight
-        clamped_x = min(max(6.0, best_rect.x()), max(6.0, w - lw - 6.0))
-        clamped_y = min(max(6.0, best_rect.y()), max(6.0, h - lh - 6.0))
-        return QRectF(clamped_x, clamped_y, lw, lh), best_overlap
 
     @staticmethod
     def _draw_transparent_label(
@@ -196,7 +54,6 @@ class _MatteOverlaysMixin:
         *,
         needs_contour: bool,
     ) -> None:
-        """Render atom/charge annotation cleanly without an opaque box covering atoms or bonds."""
         if needs_contour:
             halo = QColor(canvas_bg)
             halo.setAlpha(175)
@@ -275,15 +132,15 @@ class _MatteOverlaysMixin:
         painter.setFont(self._mono_font)
         fm = painter.fontMetrics()
         lh = float(fm.height())
-        if canvas_size is not None:
-            cw, ch = float(canvas_size[0]), float(canvas_size[1])
-        else:
-            cw, ch = float(self.width()), float(self.height())
+        cw, ch = (
+            (float(canvas_size[0]), float(canvas_size[1]))
+            if canvas_size is not None
+            else (float(self.width()), float(self.height()))
+        )
 
         def _is_on_screen(x: float, y: float, r: float) -> bool:
             return (-r <= x <= cw + r) and (-r <= y <= ch + r)
 
-        # 1. Selected atom rings + smart obstacle-avoiding transparent labels (highest priority)
         if active_selected:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(accent, 2.2))
@@ -309,7 +166,6 @@ class _MatteOverlaysMixin:
                         painter, rect, lbl, accent, canvas_bg, needs_contour=(overlap > 0.0)
                     )
 
-        # 2. All-atom labels (when Labels toggle is active), avoiding atoms, bonds, and selection labels
         if self._show_labels:
             selected_set = set(active_selected)
             for idx, (sx, sy, sr) in by_idx.items():
@@ -343,9 +199,12 @@ class _MatteOverlaysMixin:
             "wireframe": tr("viewport.model.wireframe"),
         }.get(self._model, self._model)
 
-        painter.setFont(self.font())
+        ui_font = getattr(self, "_ui_font", self.font())
+        painter.setFont(ui_font)
+        fm_ui = painter.fontMetrics()
+        y1 = max(18, fm_ui.ascent() + 10)
         painter.setPen(muted_ink)
-        painter.drawText(16, 24, tr("viewport.overlay.geometry", model=model_label))
+        painter.drawText(16, y1, tr("viewport.overlay.geometry", model=model_label))
 
         cell_info = st.cell_lengths_angles()
         if cell_info is not None:
@@ -355,7 +214,8 @@ class _MatteOverlaysMixin:
         else:
             cell_line = tr("viewport.overlay.non_periodic")
         painter.setFont(self._mono_font)
-        painter.drawText(16, 46, cell_line)
+        y2 = y1 + max(18, painter.fontMetrics().height() + 4)
+        painter.drawText(16, y2, cell_line)
 
         if self._selected:
             if len(self._selected) <= 4:
@@ -363,10 +223,10 @@ class _MatteOverlaysMixin:
                 sel_text = tr("viewport.overlay.selected_names", names=names)
             else:
                 sel_text = tr("viewport.overlay.selected_count", count=len(self._selected))
-            painter.setFont(self.font())
+            painter.setFont(ui_font)
             painter.setPen(accent)
             tw = painter.fontMetrics().horizontalAdvance(sel_text)
-            painter.drawText(int(cw) - 18 - tw, 24, sel_text)
+            painter.drawText(int(cw) - 18 - tw, y1, sel_text)
 
     def _draw_axes_triad(
         self,
@@ -375,10 +235,11 @@ class _MatteOverlaysMixin:
         *,
         canvas_size: Optional[Tuple[float, float]] = None,
     ) -> None:
-        if canvas_size is not None:
-            cw, ch = float(canvas_size[0]), float(canvas_size[1])
-        else:
-            cw, ch = float(self.width()), float(self.height())
+        cw, ch = (
+            (float(canvas_size[0]), float(canvas_size[1]))
+            if canvas_size is not None
+            else (float(self.width()), float(self.height()))
+        )
         origin = QPointF(cw - 48.0, ch - 50.0)
         axes = (
             (np.array([1.0, 0.0, 0.0]), "x", QColor("#B85A50")),
@@ -407,10 +268,16 @@ class _MatteOverlaysMixin:
             painter.drawPolygon(QPolygonF([end, base + wing, base - wing]))
             lp = end + unit * 9.0
             painter.setPen(col)
-            painter.drawText(QRectF(lp.x() - 7, lp.y() - 9, 14, 18), Qt.AlignmentFlag.AlignCenter, lbl)
+            box_h = max(18.0, float(painter.fontMetrics().height()) + 2.0)
+            box_w = max(14.0, box_h * 0.85)
+            painter.drawText(
+                QRectF(lp.x() - box_w * 0.5, lp.y() - box_h * 0.5, box_w, box_h),
+                Qt.AlignmentFlag.AlignCenter,
+                lbl,
+            )
 
         if end_on is not None:
-            vz, lbl, col = end_on
+            vz, _lbl, col = end_on
             painter.setPen(QPen(col, 1.4))
             painter.setBrush(canvas_bg)
             painter.drawEllipse(origin, 4.8, 4.8)

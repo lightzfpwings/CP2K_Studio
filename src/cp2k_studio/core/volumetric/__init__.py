@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .cube import parse_cube_file
+from .cube import parse_cube_file, write_cube_file
 from .isosurface import extract_isosurface_mesh
 from .models import (
     CUBE_EXTENSIONS,
@@ -36,4 +36,5 @@ __all__ = [
     "is_molden_file",
     "parse_cube_file",
     "parse_molden_file",
+    "write_cube_file",
 ]

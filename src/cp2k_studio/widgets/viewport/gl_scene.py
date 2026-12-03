@@ -1,25 +1,19 @@
-"""Hardware-accelerated OpenGL VBO molecular renderer for Matte Ceramic atoms & bonds.
-
-Packs atoms (analytic sphere impostors) and bonds (exact orthographic ray-cylinder
-impostors or wireframe lines) into static GPU VBOs via vectorized NumPy. On camera
-orbit, pan, and zoom frames, ZERO CPU atom/bond loops or depth-sorting occur — only
-uniform updates and a handful of `glDrawArrays` calls execute directly on the GPU.
-"""
+"""Hardware-accelerated OpenGL VBO molecular renderer for Matte Ceramic atoms & bonds."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Optional, Tuple
 
 import numpy as np
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColor, QVector2D, QVector3D, QVector4D
-from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram
+from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram
 
 from cp2k_studio.core.color_packs import get_color_pack_manager
-from cp2k_studio.core.structure import DisplayScene, get_display_radius
+from cp2k_studio.core.structure import DisplayScene
 from cp2k_studio.widgets.themes import ThemeName
-from .geometry import _element_qcolor
+
+from .gl_buffers import GLMolecularBuffers, VBOChunk
 from .gl_shaders import (
     BOND_FRAG_SHADER,
     BOND_VERT_SHADER,
@@ -27,13 +21,8 @@ from .gl_shaders import (
     SPHERE_VERT_SHADER,
     WIRE_FRAG_SHADER,
     WIRE_VERT_SHADER,
-    aabb_corners as _aabb_corners,
-    pack_bond_quads as _pack_bond_quads,
-    pack_sphere_quads as _pack_sphere_quads,
-    pack_wire_lines as _pack_wire_lines,
 )
 
-# OpenGL numeric constants (no PyOpenGL dependency required)
 _GL_FLOAT = 0x1406
 _GL_LINES = 0x0001
 _GL_TRIANGLES = 0x0004
@@ -48,33 +37,6 @@ _GL_ONE_MINUS_SRC_ALPHA = 0x0303
 _GL_MULTISAMPLE = 0x809D
 
 
-@dataclass
-class _VBOChunk:
-    vbo: Optional[QOpenGLBuffer] = None
-    vertex_count: int = 0
-
-    def destroy(self) -> None:
-        if self.vbo is not None:
-            self.vbo.destroy()
-            self.vbo = None
-        self.vertex_count = 0
-
-    def upload(self, data: np.ndarray) -> None:
-        self.destroy()
-        if data.size == 0 or len(data) == 0:
-            return
-        buf = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
-        if not buf.create():
-            return
-        buf.bind()
-        buf.setUsagePattern(QOpenGLBuffer.UsagePattern.StaticDraw)
-        raw = np.ascontiguousarray(data, dtype=np.float32).tobytes()
-        buf.allocate(raw, len(raw))
-        buf.release()
-        self.vbo = buf
-        self.vertex_count = int(len(data))
-
-
 class GLMolecularRenderer:
     """Context-bound GPU OpenGL renderer for atoms (spheres) and bonds (cylinders/wireframe)."""
 
@@ -84,19 +46,7 @@ class GLMolecularRenderer:
         self._wire_prog: Optional[QOpenGLShaderProgram] = None
         self._ready = False
         self._failed = False
-
-        self._cache_key: Optional[Tuple] = None
-        self._cached_corners: np.ndarray = np.zeros((1, 3), dtype=np.float64)
-        self._cached_model: str = "ball-and-stick"
-
-        self._opaque_spheres = _VBOChunk()
-        self._ghost_spheres = _VBOChunk()
-        self._opaque_bonds = _VBOChunk()
-        self._ghost_bonds = _VBOChunk()
-        self._opaque_wires = _VBOChunk()
-        self._ghost_wires = _VBOChunk()
-
-        # Attribute / uniform location caches
+        self._buffers = GLMolecularBuffers()
         self._sp_loc: dict[str, int] = {}
         self._bd_loc: dict[str, int] = {}
         self._wr_loc: dict[str, int] = {}
@@ -178,11 +128,7 @@ class GLMolecularRenderer:
             "uZRange": wr.uniformLocation("uZRange"),
         }
 
-        if (
-            self._sp_loc["aCenter"] < 0
-            or self._bd_loc["aP0"] < 0
-            or self._wr_loc["aPos"] < 0
-        ):
+        if self._sp_loc["aCenter"] < 0 or self._bd_loc["aP0"] < 0 or self._wr_loc["aPos"] < 0:
             self._failed = True
             return False
 
@@ -190,13 +136,7 @@ class GLMolecularRenderer:
         return True
 
     def clear_buffers(self) -> None:
-        self._opaque_spheres.destroy()
-        self._ghost_spheres.destroy()
-        self._opaque_bonds.destroy()
-        self._ghost_bonds.destroy()
-        self._opaque_wires.destroy()
-        self._ghost_wires.destroy()
-        self._cache_key = None
+        self._buffers.clear()
 
     def cleanup(self) -> None:
         self.clear_buffers()
@@ -206,143 +146,30 @@ class GLMolecularRenderer:
         self._ready = False
         self._failed = False
 
-    def _sync_scene(
-        self,
-        scene: DisplayScene,
-        *,
-        scene_version: int,
-        model: str,
-        theme: ThemeName,
-    ) -> None:
-        color_pack_id = get_color_pack_manager().current_id
-        m_atoms = len(scene.symbols)
-        key = (id(scene), scene_version, m_atoms, len(scene.bonds), model, theme, color_pack_id)
-        if key == self._cache_key:
-            return
-
-        self._cache_key = key
-        self._cached_model = model
-        self._opaque_spheres.destroy()
-        self._ghost_spheres.destroy()
-        self._opaque_bonds.destroy()
-        self._ghost_bonds.destroy()
-        self._opaque_wires.destroy()
-        self._ghost_wires.destroy()
-
-        if m_atoms == 0:
-            self._cached_corners = np.zeros((1, 3), dtype=np.float64)
-            return
-
-        pos = np.asarray(scene.positions, dtype=np.float32)
-        self._cached_corners = _aabb_corners(scene.positions)
-
-        # Deduplicate symbol -> (radius, rgb) lookup so packing stays O(unique_elements) + vectorized
-        sym_radii: dict[str, float] = {}
-        sym_rgb: dict[str, Tuple[float, float, float]] = {}
-        for sym in set(scene.symbols):
-            sym_radii[sym] = 0.0 if model == "wireframe" else float(get_display_radius(sym, model))
-            qc = _element_qcolor(sym, model, theme)
-            sym_rgb[sym] = (qc.redF(), qc.greenF(), qc.blueF())
-
-        radii_ang = np.fromiter((sym_radii[s] for s in scene.symbols), dtype=np.float32, count=m_atoms)
-        colors_rgb = np.array([sym_rgb[s] for s in scene.symbols], dtype=np.float32)
-        roles = np.asarray(scene.roles, dtype=np.int32)
-        solid_atom_mask = roles != 2
-        ghost_atom_mask = ~solid_atom_mask
-
-        self._opaque_spheres.upload(
-            _pack_sphere_quads(pos[solid_atom_mask], colors_rgb[solid_atom_mask], radii_ang[solid_atom_mask], 1.0)
-        )
-        if np.any(ghost_atom_mask):
-            self._ghost_spheres.upload(
-                _pack_sphere_quads(
-                    pos[ghost_atom_mask],
-                    colors_rgb[ghost_atom_mask],
-                    radii_ang[ghost_atom_mask],
-                    160.0 / 255.0,
-                )
-            )
-
-        if model != "space-filling" and scene.bonds:
-            bonds_arr = np.asarray(scene.bonds, dtype=np.int32)
-            idx0 = bonds_arr[:, 0]
-            idx1 = bonds_arr[:, 1]
-            solid_bond_mask = (roles[idx0] != 2) & (roles[idx1] != 2)
-            ghost_bond_mask = ~solid_bond_mask
-
-            if model == "wireframe":
-                self._opaque_wires.upload(
-                    _pack_wire_lines(pos, colors_rgb, idx0[solid_bond_mask], idx1[solid_bond_mask], 1.0)
-                )
-                if np.any(ghost_bond_mask):
-                    self._ghost_wires.upload(
-                        _pack_wire_lines(
-                            pos,
-                            colors_rgb,
-                            idx0[ghost_bond_mask],
-                            idx1[ghost_bond_mask],
-                            148.0 / 255.0,
-                        )
-                    )
-            else:
-                if model == "ball-and-stick":
-                    is_h = np.fromiter((s == "H" for s in scene.symbols), dtype=bool, count=m_atoms)
-                    half_w = np.where(is_h[idx0] | is_h[idx1], 0.068, 0.088).astype(np.float32)
-                else:
-                    half_w = np.full(len(idx0), 0.13, dtype=np.float32)
-
-                self._opaque_bonds.upload(
-                    _pack_bond_quads(
-                        pos,
-                        colors_rgb,
-                        radii_ang,
-                        idx0[solid_bond_mask],
-                        idx1[solid_bond_mask],
-                        half_w[solid_bond_mask],
-                        1.0,
-                    )
-                )
-                if np.any(ghost_bond_mask):
-                    self._ghost_bonds.upload(
-                        _pack_bond_quads(
-                            pos,
-                            colors_rgb,
-                            radii_ang,
-                            idx0[ghost_bond_mask],
-                            idx1[ghost_bond_mask],
-                            half_w[ghost_bond_mask],
-                            148.0 / 255.0,
-                        )
-                    )
-
-    def _draw_sphere_chunk(self, fn, chunk: _VBOChunk, pass_mode: float, dpr: float) -> None:
+    def _draw_sphere_chunk(self, fn, chunk: VBOChunk, pass_mode: float, dpr: float) -> None:
         if chunk.vbo is None or chunk.vertex_count <= 0 or self._sphere_prog is None:
             return
         prog = self._sphere_prog
         loc = self._sp_loc
         prog.setUniformValue(loc["uPassParams"], QVector2D(pass_mode, dpr))
         chunk.vbo.bind()
-        stride = 40  # 10 float32s
-        prog.enableAttributeArray(loc["aCenter"])
-        prog.enableAttributeArray(loc["aColor"])
-        prog.enableAttributeArray(loc["aCornerRadiusAlpha"])
-        prog.setAttributeBuffer(loc["aCenter"], _GL_FLOAT, 0, 3, stride)
-        prog.setAttributeBuffer(loc["aColor"], _GL_FLOAT, 12, 3, stride)
-        prog.setAttributeBuffer(loc["aCornerRadiusAlpha"], _GL_FLOAT, 24, 4, stride)
+        stride = 40
+        for attr, offset, size in (("aCenter", 0, 3), ("aColor", 12, 3), ("aCornerRadiusAlpha", 24, 4)):
+            prog.enableAttributeArray(loc[attr])
+            prog.setAttributeBuffer(loc[attr], _GL_FLOAT, offset, size, stride)
         fn.glDrawArrays(_GL_TRIANGLES, 0, chunk.vertex_count)
-        prog.disableAttributeArray(loc["aCenter"])
-        prog.disableAttributeArray(loc["aColor"])
-        prog.disableAttributeArray(loc["aCornerRadiusAlpha"])
+        for attr in ("aCenter", "aColor", "aCornerRadiusAlpha"):
+            prog.disableAttributeArray(loc[attr])
         chunk.vbo.release()
 
-    def _draw_bond_chunk(self, fn, chunk: _VBOChunk, pass_mode: float, dpr: float) -> None:
+    def _draw_bond_chunk(self, fn, chunk: VBOChunk, pass_mode: float, dpr: float) -> None:
         if chunk.vbo is None or chunk.vertex_count <= 0 or self._bond_prog is None:
             return
         prog = self._bond_prog
         loc = self._bd_loc
         prog.setUniformValue(loc["uPassParams"], QVector2D(pass_mode, dpr))
         chunk.vbo.bind()
-        stride = 72  # 18 float32s
+        stride = 72
         for attr, offset, size in (
             ("aP0", 0, 3),
             ("aP1", 12, 3),
@@ -359,13 +186,13 @@ class GLMolecularRenderer:
             prog.disableAttributeArray(loc[attr])
         chunk.vbo.release()
 
-    def _draw_wire_chunk(self, fn, chunk: _VBOChunk) -> None:
+    def _draw_wire_chunk(self, fn, chunk: VBOChunk) -> None:
         if chunk.vbo is None or chunk.vertex_count <= 0 or self._wire_prog is None:
             return
         prog = self._wire_prog
         loc = self._wr_loc
         chunk.vbo.bind()
-        stride = 28  # 7 float32s
+        stride = 28
         prog.enableAttributeArray(loc["aPos"])
         prog.enableAttributeArray(loc["aColorAlpha"])
         prog.setAttributeBuffer(loc["aPos"], _GL_FLOAT, 0, 3, stride)
@@ -396,8 +223,9 @@ class GLMolecularRenderer:
         """Render all atoms and bonds on the GPU with exact per-pixel depth & studio shading."""
         if not self.ensure_initialized():
             return False
-        self._sync_scene(scene, scene_version=scene_version, model=model, theme=theme)
-        if self._opaque_spheres.vertex_count == 0 and self._ghost_spheres.vertex_count == 0:
+        buf = self._buffers
+        buf.sync_scene(scene, scene_version=scene_version, model=model, theme=theme)
+        if buf.opaque_spheres.vertex_count == 0 and buf.ghost_spheres.vertex_count == 0:
             return True
 
         pw, ph = max(1, int(viewport_phys[0])), max(1, int(viewport_phys[1]))
@@ -405,8 +233,7 @@ class GLMolecularRenderer:
         z_half = max(float(fit_radius) * 6.0, 200.0)
         scale_z = 1.0 / z_half
 
-        # O(1) camera-space depth span from 8 AABB corners for subtle studio depth fade
-        rel_corners_z = (self._cached_corners - center) @ camera[2]
+        rel_corners_z = (buf.cached_corners - center) @ camera[2]
         z_min = float(rel_corners_z.min())
         z_max = float(rel_corners_z.max())
         z_span = max(z_max - z_min, 1e-4)
@@ -443,8 +270,7 @@ class GLMolecularRenderer:
         fn.glColorMask(True, True, True, True)
 
         def _bind_spheres() -> None:
-            prog = self._sphere_prog
-            loc = self._sp_loc
+            prog, loc = self._sphere_prog, self._sp_loc
             prog.bind()
             prog.setUniformValue(loc["uCenter"], v_center)
             prog.setUniformValue(loc["uCamRow0"], v_cam0)
@@ -456,8 +282,7 @@ class GLMolecularRenderer:
             prog.setUniformValue(loc["uDepthParams"], QVector4D(z_max, z_span, scale_z, sphere_style))
 
         def _bind_bonds() -> None:
-            prog = self._bond_prog
-            loc = self._bd_loc
+            prog, loc = self._bond_prog, self._bd_loc
             prog.bind()
             prog.setUniformValue(loc["uCenter"], v_center)
             prog.setUniformValue(loc["uCamRow0"], v_cam0)
@@ -472,8 +297,7 @@ class GLMolecularRenderer:
             prog.setUniformValue(loc["uDepthParams"], QVector4D(z_max, z_span, scale_z, bond_style))
 
         def _bind_wires() -> None:
-            prog = self._wire_prog
-            loc = self._wr_loc
+            prog, loc = self._wire_prog, self._wr_loc
             prog.bind()
             prog.setUniformValue(loc["uCenter"], v_center)
             prog.setUniformValue(loc["uCamRow0"], v_cam0)
@@ -485,86 +309,80 @@ class GLMolecularRenderer:
             prog.setUniformValue(loc["uZRange"], QVector2D(z_max, z_span))
 
         try:
-            # --- Pass 0: Opaque depth-tested solid cores (exact analytic gl_FragDepth) ---
             fn.glDisable(_GL_BLEND)
             fn.glDepthMask(True)
             fn.glDepthFunc(_GL_LESS)
 
-            if self._opaque_spheres.vertex_count > 0:
+            if buf.opaque_spheres.vertex_count > 0:
                 _bind_spheres()
-                self._draw_sphere_chunk(fn, self._opaque_spheres, 0.0, dpr)
+                self._draw_sphere_chunk(fn, buf.opaque_spheres, 0.0, dpr)
                 self._sphere_prog.release()
 
-            if self._opaque_bonds.vertex_count > 0:
+            if buf.opaque_bonds.vertex_count > 0:
                 _bind_bonds()
-                self._draw_bond_chunk(fn, self._opaque_bonds, 0.0, dpr)
+                self._draw_bond_chunk(fn, buf.opaque_bonds, 0.0, dpr)
                 self._bond_prog.release()
-            elif self._opaque_wires.vertex_count > 0:
+            elif buf.opaque_wires.vertex_count > 0:
                 fn.glLineWidth(max(1.0, 1.6 * dpr))
                 _bind_wires()
-                self._draw_wire_chunk(fn, self._opaque_wires)
+                self._draw_wire_chunk(fn, buf.opaque_wires)
                 self._wire_prog.release()
 
-            # --- Pass 1: 1-pixel analytic anti-aliased edge feathering (zero depth halo) ---
             fn.glEnable(_GL_BLEND)
             fn.glBlendFunc(_GL_SRC_ALPHA, _GL_ONE_MINUS_SRC_ALPHA)
             fn.glDepthMask(False)
             fn.glDepthFunc(_GL_LEQUAL)
 
-            if self._opaque_bonds.vertex_count > 0:
+            if buf.opaque_bonds.vertex_count > 0:
                 _bind_bonds()
-                self._draw_bond_chunk(fn, self._opaque_bonds, 1.0, dpr)
+                self._draw_bond_chunk(fn, buf.opaque_bonds, 1.0, dpr)
                 self._bond_prog.release()
 
-            if self._opaque_spheres.vertex_count > 0:
+            if buf.opaque_spheres.vertex_count > 0:
                 _bind_spheres()
-                self._draw_sphere_chunk(fn, self._opaque_spheres, 1.0, dpr)
+                self._draw_sphere_chunk(fn, buf.opaque_spheres, 1.0, dpr)
                 self._sphere_prog.release()
 
-            # --- Pass 2 + 3: Translucent ghost/periodic-image atoms & bonds (depth pre-pass) ---
             has_ghost = (
-                self._ghost_spheres.vertex_count > 0
-                or self._ghost_bonds.vertex_count > 0
-                or self._ghost_wires.vertex_count > 0
+                buf.ghost_spheres.vertex_count > 0
+                or buf.ghost_bonds.vertex_count > 0
+                or buf.ghost_wires.vertex_count > 0
             )
             if has_ghost:
-                # Depth pre-pass against existing opaque depth buffer
                 fn.glColorMask(False, False, False, False)
                 fn.glDepthMask(True)
                 fn.glDepthFunc(_GL_LESS)
                 fn.glDisable(_GL_BLEND)
 
-                if self._ghost_spheres.vertex_count > 0:
+                if buf.ghost_spheres.vertex_count > 0:
                     _bind_spheres()
-                    self._draw_sphere_chunk(fn, self._ghost_spheres, 2.0, dpr)
+                    self._draw_sphere_chunk(fn, buf.ghost_spheres, 2.0, dpr)
                     self._sphere_prog.release()
-                if self._ghost_bonds.vertex_count > 0:
+                if buf.ghost_bonds.vertex_count > 0:
                     _bind_bonds()
-                    self._draw_bond_chunk(fn, self._ghost_bonds, 2.0, dpr)
+                    self._draw_bond_chunk(fn, buf.ghost_bonds, 2.0, dpr)
                     self._bond_prog.release()
 
-                # Blended color pass on winning ghost front surface
                 fn.glColorMask(True, True, True, True)
                 fn.glDepthMask(False)
                 fn.glDepthFunc(_GL_LEQUAL)
                 fn.glEnable(_GL_BLEND)
                 fn.glBlendFunc(_GL_SRC_ALPHA, _GL_ONE_MINUS_SRC_ALPHA)
 
-                if self._ghost_bonds.vertex_count > 0:
+                if buf.ghost_bonds.vertex_count > 0:
                     _bind_bonds()
-                    self._draw_bond_chunk(fn, self._ghost_bonds, 3.0, dpr)
+                    self._draw_bond_chunk(fn, buf.ghost_bonds, 3.0, dpr)
                     self._bond_prog.release()
-                elif self._ghost_wires.vertex_count > 0:
+                elif buf.ghost_wires.vertex_count > 0:
                     fn.glLineWidth(max(1.0, 1.6 * dpr))
                     _bind_wires()
-                    self._draw_wire_chunk(fn, self._ghost_wires)
+                    self._draw_wire_chunk(fn, buf.ghost_wires)
                     self._wire_prog.release()
-                if self._ghost_spheres.vertex_count > 0:
+                if buf.ghost_spheres.vertex_count > 0:
                     _bind_spheres()
-                    self._draw_sphere_chunk(fn, self._ghost_spheres, 3.0, dpr)
+                    self._draw_sphere_chunk(fn, buf.ghost_spheres, 3.0, dpr)
                     self._sphere_prog.release()
         finally:
-            # Strictly restore OpenGL state before returning control to Qt QPainter
             fn.glColorMask(True, True, True, True)
             fn.glDepthMask(True)
             fn.glDepthFunc(_GL_LESS)

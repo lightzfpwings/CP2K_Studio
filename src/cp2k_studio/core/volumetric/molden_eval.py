@@ -263,8 +263,8 @@ def evaluate_molden_orbital(
                     if abs(float(c_mo)) >= 1e-8:
                         atom_contrib += float(c_mo) * ao_vals
 
-        box_view = psi_3d[ix0:ix1, iy0:iy1, iz0:iz1].ravel()
-        box_view[atom_mask] += atom_contrib
+        sub_box = psi_3d[ix0:ix1, iy0:iy1, iz0:iz1]
+        sub_box[atom_mask.reshape(sub_box.shape)] += atom_contrib
 
     return VolumeGridData(
         origin_ang=np.array([xs[0], ys[0], zs[0]], dtype=float),

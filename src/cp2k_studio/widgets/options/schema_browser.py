@@ -1,80 +1,54 @@
-"""Expandable CP2K Official Parameter Tree (Schema Browser) alongside Advanced AST.
-
-Allows users to step-by-step expand all collapsed CP2K sections and inspect/adjust every
-default or unset official parameter:
-- Unmodified parameters (or parameters reset back equal to their CP2K official default) are
-  NOT written to the `.inp` input file (and are automatically removed if reset to default).
-- Any parameter adjusted away from its CP2K official default is immediately written into the
-  `.inp` input file (auto-creating parent sections as needed) and highlighted as Modified.
-"""
+"""Expandable CP2K Official Parameter Tree (Schema Browser) alongside Advanced AST."""
 
 from __future__ import annotations
 
 from typing import Dict, Optional, Tuple
 
-from PySide6.QtCore import QLocale, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QDoubleValidator, QFont
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
-    QDoubleSpinBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
     QSizePolicy,
-    QSpinBox,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from cp2k_studio.core.i18n import tr
 from cp2k_studio.core.schema import (
     ParamSpec,
     is_equal_to_cp2k_default,
     list_all_schema_sections,
     list_section_param_specs,
 )
-from cp2k_studio.core.i18n import tr
+from cp2k_studio.widgets.themes import SymbolButton, clamp_font_scale, get_font_scale, make_ui_font
 
-# Repeatable/parameterized sections edited per instance in Tab 4 (Basis & Potential) or Tab 5 (AST)
+from .schema_editors import (
+    create_schema_editor_widget,
+    filter_schema_tree,
+    sync_schema_editor_value,
+)
+
 _SKIP_PARAMETERIZED_SECTIONS = {
     "FORCE_EVAL.SUBSYS.KIND",
     "FORCE_EVAL.BSSE.FRAGMENT",
 }
 
-_ROLE_NODE_KIND = Qt.ItemDataRole.UserRole  # "section" | "param"
-_ROLE_PATH = Qt.ItemDataRole.UserRole + 1  # section_path or full_path
-
-
-def _parse_int(raw: str, fallback: int) -> int:
-    try:
-        return int(float(raw.strip().split()[0]))
-    except (ValueError, IndexError):
-        return fallback
-
-
-def _parse_float(raw: str, fallback: float) -> float:
-    try:
-        return float(raw.strip().split()[0].replace("D", "E").replace("d", "e"))
-    except (ValueError, IndexError):
-        return fallback
-
-
-def _norm_bool(raw: str) -> str:
-    s = (raw or "").strip().upper()
-    if s in ("", "T", "TRUE", ".TRUE.", "YES", "ON", "1"):
-        return "TRUE"
-    return "FALSE"
+_ROLE_NODE_KIND = Qt.ItemDataRole.UserRole
+_ROLE_PATH = Qt.ItemDataRole.UserRole + 1
 
 
 class SchemaBrowserPanel(QWidget):
     """Step-by-step expandable CP2K official parameter tree with default-omission semantics."""
 
-    param_changed = Signal(str, str)  # (full_path, new_non_default_value)
-    param_reset_to_default = Signal(str)  # (full_path)
+    param_changed = Signal(str, str)
+    param_reset_to_default = Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -91,7 +65,6 @@ class SchemaBrowserPanel(QWidget):
         root.setContentsMargins(6, 4, 6, 4)
         root.setSpacing(4)
 
-        # Compact toolbar: Search | Modified only | Expand / Collapse | Summary badge
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(6)
@@ -105,11 +78,11 @@ class SchemaBrowserPanel(QWidget):
         self.chk_modified_only.toggled.connect(lambda _: self._apply_filter())
 
         self.btn_expand_all = QPushButton(self)
-        self.btn_expand_all.setStyleSheet("padding: 3px 9px; font-size: 9.0pt;")
+        self.btn_expand_all.setProperty("compact", True)
         self.btn_expand_all.clicked.connect(self._expand_all_sections)
 
         self.btn_collapse_all = QPushButton(self)
-        self.btn_collapse_all.setStyleSheet("padding: 3px 9px; font-size: 9.0pt;")
+        self.btn_collapse_all.setProperty("compact", True)
         self.btn_collapse_all.clicked.connect(self.tree_collapse_all)
 
         self.lbl_counts = QLabel(self)
@@ -121,7 +94,6 @@ class SchemaBrowserPanel(QWidget):
         top_row.addWidget(self.btn_collapse_all)
         root.addLayout(top_row)
 
-        # 4-Column Expandable Schema Tree: Section/Parameter | Value | CP2K Default | Status
         self.tree = QTreeWidget(self)
         self.tree.setColumnCount(4)
         self.tree.setAlternatingRowColors(True)
@@ -139,7 +111,6 @@ class SchemaBrowserPanel(QWidget):
         self.tree.currentItemChanged.connect(self._on_current_item_changed)
         root.addWidget(self.tree, 1)
 
-        # Compact bottom description strip + live modified/total counter
         bottom_row = QHBoxLayout()
         bottom_row.setContentsMargins(0, 0, 0, 0)
         bottom_row.setSpacing(10)
@@ -154,6 +125,20 @@ class SchemaBrowserPanel(QWidget):
         self._build_schema_tree()
         self.retranslate_ui()
 
+    def set_font_scale(self, scale: float) -> None:
+        s = clamp_font_scale(scale)
+        bold_font = make_ui_font(10.0, QFont.Weight.DemiBold, scale=s)
+        for sec_item in self._section_items.values():
+            sec_item.setFont(0, bold_font)
+        row_h = max(26, int(round(30 * s)))
+        btn_sz = max(22, int(round(24 * s)))
+        for full_path, btn in self._row_reset_btns.items():
+            btn.setFixedSize(btn_sz, btn_sz)
+            entry = self._param_items.get(full_path)
+            if entry is not None:
+                entry[0].setSizeHint(1, QSize(0, row_h))
+        self._refresh_status_labels()
+
     def tree_collapse_all(self) -> None:
         self.tree.collapseAll()
 
@@ -162,7 +147,6 @@ class SchemaBrowserPanel(QWidget):
             item.setExpanded(True)
 
     def _build_schema_tree(self) -> None:
-        """Build the full official CP2K hierarchy (all sections start collapsed)."""
         self.tree.clear()
         self._section_items.clear()
         self._param_items.clear()
@@ -177,10 +161,11 @@ class SchemaBrowserPanel(QWidget):
                 return self._section_items[sec_path]
             parts = sec_path.split(".")
             name = f"&{parts[-1]}"
-            if len(parts) == 1:
-                parent_item = self.tree.invisibleRootItem()
-            else:
-                parent_item = _ensure_section_item(".".join(parts[:-1]))
+            parent_item = (
+                self.tree.invisibleRootItem()
+                if len(parts) == 1
+                else _ensure_section_item(".".join(parts[:-1]))
+            )
             item = QTreeWidgetItem(parent_item, [name, "", "", ""])
             item.setData(0, _ROLE_NODE_KIND, "section")
             item.setData(0, _ROLE_PATH, sec_path)
@@ -211,7 +196,6 @@ class SchemaBrowserPanel(QWidget):
                 p_item.setToolTip(2, spec.format_tooltip())
                 self._param_items[spec.full_path] = (p_item, spec)
 
-        # Ensure every section starts strictly collapsed
         self.tree.collapseAll()
 
     def retranslate_ui(self) -> None:
@@ -261,10 +245,11 @@ class SchemaBrowserPanel(QWidget):
         h.setContentsMargins(2, 1, 2, 1)
         h.setSpacing(4)
 
-        editor = self._create_editor_widget(spec, effective_val, container)
-        reset_btn = QPushButton("↺", container)
-        reset_btn.setFixedSize(22, 22)
-        reset_btn.setStyleSheet("padding: 0px; font-size: 9.5pt;")
+        editor = create_schema_editor_widget(spec, effective_val, container, self._on_editor_committed)
+        s = get_font_scale()
+        btn_sz = max(22, int(round(24 * s)))
+        reset_btn = SymbolButton("reset", container)
+        reset_btn.setFixedSize(btn_sz, btn_sz)
         reset_btn.setToolTip(tr("schema_browser.tip.reset"))
         reset_btn.setVisible(full_path in self._modified_paths)
         reset_btn.clicked.connect(lambda _chk=False, p=full_path: self._on_reset_clicked(p))
@@ -274,103 +259,10 @@ class SchemaBrowserPanel(QWidget):
 
         self._row_widgets[full_path] = editor
         self._row_reset_btns[full_path] = reset_btn
-        item.setSizeHint(1, QSize(0, 30))
+        item.setSizeHint(1, QSize(0, max(26, int(round(30 * s)))))
         self.tree.setItemWidget(item, 1, container)
         item.setText(1, "")
         return editor
-
-    def _create_editor_widget(self, spec: ParamSpec, effective_val: str, parent: QWidget) -> QWidget:
-        full_path = spec.full_path
-        if spec.kind in ("enum", "bool"):
-            cb = QComboBox(parent)
-            cb.setMinimumWidth(0)
-            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            choices = list(spec.options) if spec.options else (["TRUE", "FALSE"] if spec.kind == "bool" else [])
-            cb.addItems(choices)
-            val_norm = _norm_bool(effective_val) if spec.kind == "bool" else effective_val.strip().upper()
-            idx = cb.findText(val_norm, Qt.MatchFlag.MatchFixedString)
-            if idx >= 0:
-                cb.setCurrentIndex(idx)
-            elif effective_val.strip():
-                cb.addItem(effective_val.strip())
-                cb.setCurrentIndex(cb.count() - 1)
-            cb.setToolTip(spec.format_tooltip())
-            cb.currentTextChanged.connect(lambda v, p=full_path: self._on_editor_committed(p, v))
-            return cb
-
-        if spec.kind == "int":
-            sp = QSpinBox(parent)
-            sp.setMinimumWidth(0)
-            sp.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            lo = int(spec.min_val) if spec.min_val is not None else -1000000
-            hi = int(spec.max_val) if spec.max_val is not None else 10000000
-            sp.setRange(lo, hi)
-            sp.setSingleStep(max(1, int(spec.step)))
-            if spec.unit:
-                sp.setSuffix(f" {spec.unit}")
-            sp.setValue(_parse_int(effective_val, _parse_int(spec.default_value_token(), 0)))
-            if sp.lineEdit() is not None:
-                sp.lineEdit().setTextMargins(6, 0, 0, 0)
-                sp.lineEdit().setCursorPosition(0)
-            sp.setToolTip(spec.format_tooltip())
-            sp.valueChanged.connect(lambda v, p=full_path: self._on_editor_committed(p, str(v)))
-            return sp
-
-        if spec.kind == "float":
-            sp = QDoubleSpinBox(parent)
-            sp.setMinimumWidth(0)
-            sp.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            lo = float(spec.min_val) if spec.min_val is not None else -1e6
-            hi = float(spec.max_val) if spec.max_val is not None else 1e9
-            sp.setRange(lo, hi)
-            sp.setSingleStep(float(spec.step))
-            sp.setDecimals(int(spec.decimals))
-            if spec.unit:
-                sp.setSuffix(f" {spec.unit}")
-            sp.setValue(_parse_float(effective_val, _parse_float(spec.default_value_token(), 0.0)))
-            if sp.lineEdit() is not None:
-                sp.lineEdit().setTextMargins(6, 0, 0, 0)
-                sp.lineEdit().setCursorPosition(0)
-            sp.setToolTip(spec.format_tooltip())
-            sp.valueChanged.connect(
-                lambda v, p=full_path, d=int(spec.decimals): self._on_editor_committed(p, f"{v:.{d}f}")
-            )
-            return sp
-
-        if spec.kind == "sci":
-            cb = QComboBox(parent)
-            cb.setProperty("numeric", True)
-            cb.setEditable(True)
-            cb.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-            cb.setMinimumWidth(0)
-            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            if spec.options:
-                cb.addItems(list(spec.options))
-            val = QDoubleValidator(1e-18, 1e8, 8, cb)
-            val.setNotation(QDoubleValidator.Notation.ScientificNotation)
-            val.setLocale(QLocale.c())
-            if cb.lineEdit() is not None:
-                cb.lineEdit().setValidator(val)
-                cb.lineEdit().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                cb.lineEdit().setTextMargins(0, 0, 0, 0)
-            cb.setCurrentText(effective_val.strip() or spec.default_value_token())
-            if cb.lineEdit() is not None:
-                cb.lineEdit().setCursorPosition(0)
-            cb.setToolTip(spec.format_tooltip())
-            cb.activated.connect(lambda _i, c=cb, p=full_path: self._on_editor_committed(p, c.currentText().strip()))
-            if cb.lineEdit() is not None:
-                cb.lineEdit().editingFinished.connect(
-                    lambda c=cb, p=full_path: self._on_editor_committed(p, c.currentText().strip())
-                )
-            return cb
-
-        ed = QLineEdit(parent)
-        ed.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        ed.setText(effective_val)
-        ed.setCursorPosition(0)
-        ed.setToolTip(spec.format_tooltip())
-        ed.editingFinished.connect(lambda e=ed, p=full_path: self._on_editor_committed(p, e.text().strip()))
-        return ed
 
     def _read_current_raw_value(self, full_path: str) -> Optional[str]:
         if self._controller is None:
@@ -385,7 +277,6 @@ class SchemaBrowserPanel(QWidget):
             return
         _, spec = entry
         val = (new_val or "").strip()
-        # Core rule: if adjusted back to CP2K default (or empty), REMOVE from .inp; otherwise write to .inp!
         if not val or is_equal_to_cp2k_default(spec, val):
             self.param_reset_to_default.emit(full_path)
         else:
@@ -395,43 +286,6 @@ class SchemaBrowserPanel(QWidget):
         if self._syncing:
             return
         self.param_reset_to_default.emit(full_path)
-
-    def _sync_widget_value(self, full_path: str, spec: ParamSpec, effective_val: str) -> None:
-        widget = self._row_widgets.get(full_path)
-        if widget is None:
-            return
-        widget.blockSignals(True)
-        try:
-            if isinstance(widget, QComboBox):
-                if spec.kind == "bool":
-                    target = _norm_bool(effective_val)
-                elif spec.kind == "enum":
-                    target = effective_val.strip().upper()
-                else:
-                    target = effective_val.strip()
-                idx = widget.findText(target, Qt.MatchFlag.MatchFixedString)
-                if idx >= 0:
-                    widget.setCurrentIndex(idx)
-                elif widget.isEditable():
-                    widget.setCurrentText(target)
-                elif target:
-                    widget.addItem(target)
-                    widget.setCurrentIndex(widget.count() - 1)
-                if widget.isEditable() and widget.lineEdit() is not None:
-                    widget.lineEdit().setCursorPosition(0)
-            elif isinstance(widget, QSpinBox):
-                widget.setValue(_parse_int(effective_val, _parse_int(spec.default_value_token(), 0)))
-                if widget.lineEdit() is not None:
-                    widget.lineEdit().setCursorPosition(0)
-            elif isinstance(widget, QDoubleSpinBox):
-                widget.setValue(_parse_float(effective_val, _parse_float(spec.default_value_token(), 0.0)))
-                if widget.lineEdit() is not None:
-                    widget.lineEdit().setCursorPosition(0)
-            elif isinstance(widget, QLineEdit):
-                widget.setText(effective_val)
-                widget.setCursorPosition(0)
-        finally:
-            widget.blockSignals(False)
 
     def sync_from_controller(self, controller) -> None:
         """Refresh all parameter values and Default/Modified badges from the live CP2K document."""
@@ -452,8 +306,9 @@ class SchemaBrowserPanel(QWidget):
                 if is_modified:
                     self._modified_paths.add(full_path)
 
-                if full_path in self._row_widgets:
-                    self._sync_widget_value(full_path, spec, effective)
+                widget = self._row_widgets.get(full_path)
+                if widget is not None:
+                    sync_schema_editor_value(widget, spec, effective)
                     btn = self._row_reset_btns.get(full_path)
                     if btn is not None:
                         btn.setVisible(is_present)
@@ -468,9 +323,9 @@ class SchemaBrowserPanel(QWidget):
     def _refresh_status_labels(self) -> None:
         accent_brush = QBrush(QColor("#1E5B58"))
         muted_brush = QBrush(QColor("#7B8280"))
-        bold_font = QFont(self.font())
-        bold_font.setWeight(QFont.Weight.DemiBold)
-        normal_font = QFont(self.font())
+        s = get_font_scale()
+        bold_font = make_ui_font(10.0, QFont.Weight.DemiBold, scale=s)
+        normal_font = make_ui_font(10.0, QFont.Weight.Normal, scale=s)
 
         for full_path, (item, _spec) in self._param_items.items():
             is_mod = full_path in self._modified_paths
@@ -480,7 +335,6 @@ class SchemaBrowserPanel(QWidget):
             if full_path not in self._row_widgets:
                 item.setForeground(1, accent_brush if is_mod else muted_brush)
 
-        # Roll up modified counts onto parent section items
         def _count_subtree(sec_item: QTreeWidgetItem) -> Tuple[int, int]:
             mod_cnt = 0
             tot_cnt = 0
@@ -512,47 +366,15 @@ class SchemaBrowserPanel(QWidget):
         )
 
     def _apply_filter(self) -> None:
-        query = self.search_input.text().strip().lower()
-        mod_only = self.chk_modified_only.isChecked()
-
-        def _filter_node(item: QTreeWidgetItem) -> bool:
-            kind = item.data(0, _ROLE_NODE_KIND)
-            if kind == "param":
-                full_path = str(item.data(0, _ROLE_PATH) or "")
-                if mod_only and full_path not in self._modified_paths:
-                    item.setHidden(True)
-                    return False
-                if not query:
-                    item.setHidden(False)
-                    return True
-                _, spec = self._param_items[full_path]
-                hay = f"{full_path} {spec.default} {spec.desc_en} {spec.desc_zh}".lower()
-                matched = query in hay
-                item.setHidden(not matched)
-                return matched
-
-            # Section node
-            sec_path = str(item.data(0, _ROLE_PATH) or "")
-            sec_matches_query = bool(query) and (query in sec_path.lower())
-            any_visible = False
-            for i in range(item.childCount()):
-                ch = item.child(i)
-                if sec_matches_query and not mod_only:
-                    ch.setHidden(False)
-                    if ch.data(0, _ROLE_NODE_KIND) == "section":
-                        _filter_node(ch)
-                    any_visible = True
-                else:
-                    if _filter_node(ch):
-                        any_visible = True
-            item.setHidden(not any_visible)
-            if (query or mod_only) and any_visible:
-                item.setExpanded(True)
-            return any_visible
-
-        root = self.tree.invisibleRootItem()
-        for i in range(root.childCount()):
-            _filter_node(root.child(i))
+        filter_schema_tree(
+            self.tree,
+            self._param_items,
+            self._modified_paths,
+            self.search_input.text(),
+            self.chk_modified_only.isChecked(),
+            _ROLE_NODE_KIND,
+            _ROLE_PATH,
+        )
 
     def _on_current_item_changed(self, current: Optional[QTreeWidgetItem], _prev) -> None:
         if current is None:

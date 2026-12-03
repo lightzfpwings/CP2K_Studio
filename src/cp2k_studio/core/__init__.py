@@ -138,6 +138,7 @@ from cp2k_studio.core.volumetric import (
     is_molden_file,
     parse_cube_file,
     parse_molden_file,
+    write_cube_file,
 )
 
 __all__ = [
@@ -250,4 +251,5 @@ __all__ = [
     "suggest_potentials",
     "tr",
     "update_coordinates_in_document",
+    "write_cube_file",
 ]

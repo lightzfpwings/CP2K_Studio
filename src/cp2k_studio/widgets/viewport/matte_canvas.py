@@ -1,25 +1,19 @@
-"""Matte 3D scene painter, high-DPI export renderer, and CPU/OpenGL canvas widgets."""
+"""Matte 3D scene painter and high-DPI export renderer mixin."""
 
 from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
 import numpy as np
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import QWidget
 
 from cp2k_studio.core.i18n import tr
+
 from .geometry import _ACCENT_DARK, _ACCENT_LIGHT, _cell_edges, _supercell_shifts
-from .gl_isosurface import GLIsosurfaceRenderer, get_offscreen_gl_renderer
+from .gl_iso_offscreen import get_offscreen_gl_renderer
+from .gl_isosurface import GLIsosurfaceRenderer
 from .gl_scene import GLMolecularRenderer
-from .gpu_backend import (
-    GPUInfo,
-    build_safe_opengl_format,
-    query_active_gl_info,
-    software_gpu_info,
-)
 from .matte_camera import _MatteCameraMixin
 from .matte_interaction import _MatteInteractionMixin
 from .matte_overlays import _MatteOverlaysMixin
@@ -76,11 +70,7 @@ class _Matte3DRendererMixin(
         has_iso = self._isosurface is not None and self._isosurface.visible and not self._isosurface.is_empty
         if st.natoms == 0 and not st.has_cell and not has_iso:
             painter.setPen(muted_ink)
-            painter.drawText(
-                scene_rect,
-                Qt.AlignmentFlag.AlignCenter,
-                tr("viewport.empty_canvas"),
-            )
+            painter.drawText(scene_rect, Qt.AlignmentFlag.AlignCenter, tr("viewport.empty_canvas"))
             return
 
         if self._mol_drag_frame is not None:
@@ -99,9 +89,7 @@ class _Matte3DRendererMixin(
                 if has_iso and self._isosurface is not None:
                     for v_arr in (self._isosurface.pos_verts, self._isosurface.neg_verts):
                         if len(v_arr) > 0:
-                            vmin = v_arr.min(axis=0).astype(float)
-                            vmax = v_arr.max(axis=0).astype(float)
-                            pts_blocks.append(np.vstack([vmin, vmax]))
+                            pts_blocks.append(np.vstack([v_arr.min(axis=0).astype(float), v_arr.max(axis=0).astype(float)]))
 
                 all_pts = np.vstack(pts_blocks)
                 c_calc = all_pts.mean(axis=0)
@@ -131,7 +119,6 @@ class _Matte3DRendererMixin(
         if draw_cell and st.has_cell and st.cell is not None:
             self._draw_unit_cell(painter, st.cell, project_batch)
 
-        # GPU-accelerated smooth Phong isosurface (Back pass BEFORE atoms/bonds)
         iso_used_gpu = False
         dpr = float(pixel_scale) if pixel_scale is not None else float(self.devicePixelRatioF())
         phys_w = max(1, int(round(w * dpr)))
@@ -141,25 +128,24 @@ class _Matte3DRendererMixin(
         def _render_iso_gpu_pass(pass_mode: str) -> bool:
             if iso is None:
                 return False
-            if native_gl is not None and gl_fn is not None:
-                if native_gl.ensure_initialized():
-                    painter.beginNativePainting()
-                    try:
-                        native_gl.render_pass(
-                            gl_fn,
-                            iso,
-                            viewport_phys=(phys_w, phys_h),
-                            logical_size=(w, h),
-                            center=center,
-                            camera=self._camera,
-                            scale=scale,
-                            pan=self._pan,
-                            fit_radius=fit_radius,
-                            pass_mode=pass_mode,
-                        )
-                    finally:
-                        painter.endNativePainting()
-                    return True
+            if native_gl is not None and gl_fn is not None and native_gl.ensure_initialized():
+                painter.beginNativePainting()
+                try:
+                    native_gl.render_pass(
+                        gl_fn,
+                        iso,
+                        viewport_phys=(phys_w, phys_h),
+                        logical_size=(w, h),
+                        center=center,
+                        camera=self._camera,
+                        scale=scale,
+                        pan=self._pan,
+                        fit_radius=fit_radius,
+                        pass_mode=pass_mode,
+                    )
+                finally:
+                    painter.endNativePainting()
+                return True
             offscreen = get_offscreen_gl_renderer()
             img = offscreen.render_pass_image(
                 iso,
@@ -181,8 +167,7 @@ class _Matte3DRendererMixin(
             if iso.style == "translucent":
                 iso_used_gpu = _render_iso_gpu_pass("back")
             else:
-                # For solid/wireframe, check if GPU is available when drawing front pass below
-                iso_used_gpu = (native_gl is not None and gl_fn is not None and native_gl.ensure_initialized())
+                iso_used_gpu = native_gl is not None and gl_fn is not None and native_gl.ensure_initialized()
 
         scene = self._display_scene
         m_atoms = len(scene.symbols)
@@ -226,16 +211,14 @@ class _Matte3DRendererMixin(
                 iso=iso,
                 iso_used_gpu=iso_used_gpu,
             )
-        else:
-            if m_atoms == 0:
-                self._projected_primary_data = []
-                self._projected_pickable_data = []
-                self._projected_pickable_bonds_data = []
-                self._projected_atoms_all_data = []
-                self._projected_bond_segs_data = []
-                self._proj_lists_dirty = False
+        elif m_atoms == 0:
+            self._projected_primary_data = []
+            self._projected_pickable_data = []
+            self._projected_pickable_bonds_data = []
+            self._projected_atoms_all_data = []
+            self._projected_bond_segs_data = []
+            self._proj_lists_dirty = False
 
-        # GPU-accelerated smooth Phong isosurface (Front / Solid / Wireframe pass AFTER atoms)
         if iso is not None:
             if iso.style == "translucent":
                 if iso_used_gpu:
@@ -243,7 +226,6 @@ class _Matte3DRendererMixin(
             else:
                 front_mode = "wire" if iso.style == "wireframe" else "solid"
                 if not _render_iso_gpu_pass(front_mode):
-                    # Headless software fallback when OpenGL is unavailable
                     fb_items: List[Tuple[float, int, object]] = []
                     self._append_isosurface_draw_items(fb_items, iso, project_batch, cam_t)
                     fb_items.sort(key=lambda it: it[0])
@@ -276,20 +258,14 @@ class _Matte3DRendererMixin(
         include_overlay: bool = False,
         include_cell: Optional[bool] = None,
     ) -> None:
-        """Render the current 3D viewport to an arbitrary QPainter with white-margin expansion.
-
-        Any extra width/height beyond `(base_w * scale, base_h * scale)` expands strictly as
-        symmetric white margins without rescaling or distorting the molecular structure.
-        """
+        """Render the current 3D viewport to an arbitrary QPainter with white-margin expansion."""
         base_w = float(max(1, self.width()))
         base_h = float(max(1, self.height()))
         out_w = float(max(1, output_width))
         out_h = float(max(1, output_height))
         render_s = min(max(0.25, float(scale)), out_w / base_w, out_h / base_h)
-        content_w = base_w * render_s
-        content_h = base_h * render_s
-        margin_x = max(0.0, (out_w - content_w) * 0.5)
-        margin_y = max(0.0, (out_h - content_h) * 0.5)
+        margin_x = max(0.0, (out_w - base_w * render_s) * 0.5)
+        margin_y = max(0.0, (out_h - base_h * render_s) * 0.5)
 
         if background != "transparent":
             painter.fillRect(QRectF(0.0, 0.0, out_w, out_h), QColor("#FFFFFF"))
@@ -318,41 +294,25 @@ class _Matte3DRendererMixin(
             painter.scale(render_s, render_s)
             if background == "theme":
                 painter.setClipRect(QRectF(0.0, 0.0, base_w, base_h))
-                self._paint_matte_scene(
-                    painter,
-                    logical_size=(base_w, base_h),
-                    override_bg=None,
-                    transparent_bg=False,
-                    include_overlay=include_overlay,
-                    include_axes=include_axes,
-                    include_selection=False,
-                    include_cell=include_cell,
-                    pixel_scale=render_s,
-                )
+                override_bg = None
+                transparent = False
             elif background == "transparent":
-                self._paint_matte_scene(
-                    painter,
-                    logical_size=(base_w, base_h),
-                    override_bg=QColor("#FFFFFF"),
-                    transparent_bg=True,
-                    include_overlay=include_overlay,
-                    include_axes=include_axes,
-                    include_selection=False,
-                    include_cell=include_cell,
-                    pixel_scale=render_s,
-                )
+                override_bg = QColor("#FFFFFF")
+                transparent = True
             else:
-                self._paint_matte_scene(
-                    painter,
-                    logical_size=(base_w, base_h),
-                    override_bg=QColor("#FFFFFF"),
-                    transparent_bg=False,
-                    include_overlay=include_overlay,
-                    include_axes=include_axes,
-                    include_selection=False,
-                    include_cell=include_cell,
-                    pixel_scale=render_s,
-                )
+                override_bg = QColor("#FFFFFF")
+                transparent = False
+            self._paint_matte_scene(
+                painter,
+                logical_size=(base_w, base_h),
+                override_bg=override_bg,
+                transparent_bg=transparent,
+                include_overlay=include_overlay,
+                include_axes=include_axes,
+                include_selection=False,
+                include_cell=include_cell,
+                pixel_scale=render_s,
+            )
             painter.restore()
         finally:
             (
@@ -371,92 +331,3 @@ class _Matte3DRendererMixin(
                 self._last_frame_w,
                 self._last_frame_h,
             ) = saved
-
-class _Matte3DCanvas(_Matte3DRendererMixin, QWidget):
-    """Software CPU Raster Matte Ceramic 3D canvas (universal driver-independent fallback)."""
-
-    atom_clicked = Signal(int, bool)
-    molecule_transformed = Signal(object, str)
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self._init_matte_state()
-
-    def paintEvent(self, _event) -> None:
-        painter = QPainter(self)
-        try:
-            self._paint_matte_scene(painter)
-        finally:
-            painter.end()
-
-
-class _MatteOpenGLCanvas(_Matte3DRendererMixin, QOpenGLWidget):
-    """Cross-vendor GPU-accelerated OpenGL Matte 3D canvas (Intel / AMD / NVIDIA iGPU & dGPU)."""
-
-    atom_clicked = Signal(int, bool)
-    molecule_transformed = Signal(object, str)
-    gpu_info_ready = Signal(object)
-    gl_fallback_requested = Signal(str)
-
-    _GL_MULTISAMPLE = 0x809D
-
-    def __init__(self, parent=None, *, auto_fallback: bool = True) -> None:
-        super().__init__(parent)
-        self._auto_fallback = auto_fallback
-        self._gpu_info: GPUInfo = software_gpu_info("Initializing OpenGL...")
-        self._gl_iso_renderer = GLIsosurfaceRenderer()
-        self._gl_mol_renderer = GLMolecularRenderer()
-        self.setFormat(build_safe_opengl_format(samples=4))
-        self._init_matte_state()
-
-    @property
-    def gpu_shader_active(self) -> bool:
-        return self._gpu_info.hardware_accelerated and self._gl_mol_renderer.is_ready
-
-    def set_auto_fallback(self, enabled: bool) -> None:
-        self._auto_fallback = enabled
-
-    def initializeGL(self) -> None:
-        info = query_active_gl_info(self.context())
-        self._gpu_info = info
-        self._gl_iso_renderer.cleanup()
-        self._gl_iso_renderer.ensure_initialized()
-        self._gl_mol_renderer.cleanup()
-        self._gl_mol_renderer.ensure_initialized()
-        ctx = self.context()
-        if ctx is not None:
-            ctx.aboutToBeDestroyed.connect(self._cleanup_gl_resources)
-        self.gpu_info_ready.emit(info)
-        if not info.hardware_accelerated and self._auto_fallback:
-            reason = info.renderer_raw or "Software OpenGL"
-            QTimer.singleShot(0, lambda r=reason: self.gl_fallback_requested.emit(r))
-
-    def _cleanup_gl_resources(self) -> None:
-        self.makeCurrent()
-        try:
-            self._gl_iso_renderer.cleanup()
-            self._gl_mol_renderer.cleanup()
-        finally:
-            self.doneCurrent()
-
-    def paintGL(self) -> None:
-        ctx = self.context()
-        if ctx is None or not ctx.isValid():
-            if self._auto_fallback:
-                QTimer.singleShot(0, lambda: self.gl_fallback_requested.emit("Invalid OpenGL Context"))
-            return
-        fn = ctx.functions()
-        try:
-            fn.glEnable(self._GL_MULTISAMPLE)
-        except Exception:
-            pass
-        painter = QPainter(self)
-        try:
-            self._paint_matte_scene(
-                painter,
-                native_gl=self._gl_iso_renderer,
-                native_mol_gl=self._gl_mol_renderer,
-                gl_fn=fn,
-            )
-        finally:
-            painter.end()

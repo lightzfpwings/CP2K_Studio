@@ -5,27 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from cp2k_studio.core.inp import (
-    Document,
-    KeyValueNode,
-    SectionNode,
-    delete_param,
-    format_document,
-    parse_path_segments,
-    resolve_sections,
-)
-from cp2k_studio.core.schema import (
-    apply_cp2k_abbreviations,
-    canonical_schema_keyword,
-    keyword_aliases_for,
-)
-from cp2k_studio.core.structure import StructureData, extract_structure_from_document
+from cp2k_studio.core.inp import SectionNode
+from cp2k_studio.core.schema import apply_cp2k_abbreviations
+from cp2k_studio.core.structure import extract_structure_from_document
 
 from .commands import CommandStack, EditCommand
 from .engine import CP2KEngine, PathLike
 from .ops import _ControllerOperationsMixin
+from .queries import (
+    collect_flat_parameter_map,
+    find_section_in_doc,
+    get_parameter_with_aliases,
+    structure_signature,
+)
 from .state import ChangeEvent, ProjectState, SyncSource
-
 
 Listener = Callable[[ChangeEvent], None]
 
@@ -73,23 +66,9 @@ class DocumentController(_ControllerOperationsMixin):
     # ------------------------------------------------------------------
     # Internal parse + validate pipeline
     # ------------------------------------------------------------------
-    @staticmethod
-    def _structure_sig(st: StructureData) -> Tuple:
-        return (
-            st.natoms,
-            tuple(st.symbols),
-            tuple(st.kinds),
-            st.pbc,
-            frozenset(st.fixed_indices),
-            tuple(st.charges),
-            st.source_note,
-            st.positions.tobytes() if st.natoms else b"",
-            st.cell.tobytes() if (st.has_cell and st.cell is not None) else b"",
-        )
-
     def _rebuild_derived_state(self) -> bool:
         """Parse & validate active document, returning True iff the atomic structure changed."""
-        prev_sig = self._structure_sig(self.state.structure)
+        prev_sig = structure_signature(self.state.structure)
         file_path = self.state.file_path
         text = self.state.text
         doc = self.engine.parse(text, file_path=file_path)
@@ -106,7 +85,7 @@ class DocumentController(_ControllerOperationsMixin):
         self.state.diagnostics = list(val.diagnostics)
         self.state.variables = dict(val.variables)
         self.state.included_files = list(val.included_files)
-        return self._structure_sig(struct) != prev_sig
+        return structure_signature(struct) != prev_sig
 
     def _apply_text_policies(
         self,
@@ -121,21 +100,6 @@ class DocumentController(_ControllerOperationsMixin):
         if self.use_abbreviations and out.strip():
             out = apply_cp2k_abbreviations(out, preserve_other_comments=self.preserve_comments)
         return out
-
-    def _resolve_alias_path_in_doc(self, doc, path_expr: str) -> str:
-        """If an official CP2K alias already exists in `doc`, target it to prevent duplicate lines."""
-        if doc is None or "." not in path_expr:
-            return path_expr
-        sec_part, _, kw = path_expr.rpartition(".")
-        if kw.strip().upper() == "@PARAM":
-            return path_expr
-        if self.engine.get_parameter(doc, path_expr) is not None:
-            return path_expr
-        for alias in keyword_aliases_for(sec_part, kw):
-            cand = f"{sec_part}.{alias}"
-            if self.engine.get_parameter(doc, cand) is not None:
-                return cand
-        return path_expr
 
     def set_use_abbreviations(self, enabled: bool, *, apply_now: bool = True) -> bool:
         """Enable or disable live CP2K official abbreviations with inline `# original` comments."""
@@ -304,117 +268,8 @@ class DocumentController(_ControllerOperationsMixin):
             merge_key=merge_key,
         )
 
-    def set_parameter(
-        self,
-        path_expr: str,
-        value: str,
-        *,
-        source: SyncSource = SyncSource.FORM,
-        create_missing: bool = True,
-    ) -> bool:
-        target_path = self._resolve_alias_path_in_doc(self.state.document, path_expr)
-        rendered, changes = self.engine.set_parameter(
-            self.state.text,
-            target_path,
-            value,
-            file_path=self.state.file_path,
-            create_missing=create_missing,
-            preserve_comments=self.preserve_comments,
-        )
-        if not changes and rendered == self.state.text:
-            return False
-        return self._apply_new_text(
-            rendered,
-            source=source,
-            description=f"Set {path_expr}",
-            modified_paths=(path_expr,),
-        )
-
-    def delete_parameter(
-        self,
-        path_expr: str,
-        *,
-        source: SyncSource = SyncSource.FORM,
-        prune_empty_sections: bool = False,
-    ) -> bool:
-        doc = self.engine.parse(self.state.text, file_path=self.state.file_path)
-        deleted_any = False
-        if "." in path_expr and not path_expr.upper().endswith(".@PARAM"):
-            sec_part, _, kw = path_expr.rpartition(".")
-            for alias in keyword_aliases_for(sec_part, kw):
-                if delete_param(doc, f"{sec_part}.{alias}", source="studio"):
-                    deleted_any = True
-        else:
-            deleted_any = bool(delete_param(doc, path_expr, source="studio"))
-
-        if not deleted_any:
-            return False
-
-        if prune_empty_sections and "." in path_expr:
-            sec_part, _, _ = path_expr.rpartition(".")
-            self._prune_empty_optional_sections(doc, sec_part)
-
-        rendered = format_document(
-            doc, self.engine.gui_format_options(preserve_comments=self.preserve_comments)
-        )
-        return self._apply_new_text(
-            rendered,
-            source=source,
-            description=f"Delete {path_expr}",
-            modified_paths=(path_expr,),
-        )
-
-    @staticmethod
-    def _prune_empty_optional_sections(doc, section_path: str) -> None:
-        """Remove empty non-structural CP2K subsections upward after resetting parameters to default."""
-        keep_structural = {
-            "GLOBAL",
-            "FORCE_EVAL",
-            "DFT",
-            "SUBSYS",
-            "COORD",
-            "CELL",
-            "KIND",
-            "XC",
-            "XC_FUNCTIONAL",
-            "MGRID",
-            "QS",
-            "SCF",
-        }
-        parts = [p.strip() for p in section_path.split(".") if p.strip()]
-        while parts:
-            cur_name = parts[-1].split("[", 1)[0].strip().upper()
-            if cur_name in keep_structural:
-                break
-            cur_path = ".".join(parts)
-            try:
-                segs = parse_path_segments(cur_path)
-                matches = resolve_sections(doc, segs, create_missing=False)
-            except ValueError:
-                break
-            if not matches:
-                break
-            sec = matches[-1]
-            has_content = any(
-                isinstance(ch, (SectionNode, KeyValueNode)) for ch in sec.children
-            )
-            if has_content or (sec.param and sec.param.strip()):
-                break
-            # Remove `sec` from its parent
-            if len(parts) == 1:
-                doc.children = [ch for ch in doc.children if ch is not sec]
-            else:
-                parent_path = ".".join(parts[:-1])
-                try:
-                    p_matches = resolve_sections(doc, parse_path_segments(parent_path), create_missing=False)
-                except ValueError:
-                    break
-                if p_matches:
-                    p_matches[-1].children = [ch for ch in p_matches[-1].children if ch is not sec]
-            parts.pop()
-
     # ------------------------------------------------------------------
-    # Undo / Redo
+    # Undo / Redo & Schema / Selection queries
     # ------------------------------------------------------------------
     def undo(self) -> bool:
         cmd = self.undo_stack.undo()
@@ -454,9 +309,6 @@ class DocumentController(_ControllerOperationsMixin):
         )
         return True
 
-    # ------------------------------------------------------------------
-    # Schema / Config / Selection helpers
-    # ------------------------------------------------------------------
     def attach_schema(self, schema_path: Optional[PathLike]) -> bool:
         ok = self.engine.load_schema(schema_path)
         self.state.schema_path = Path(schema_path).resolve() if (schema_path and ok) else None
@@ -489,54 +341,11 @@ class DocumentController(_ControllerOperationsMixin):
 
     def find_section(self, section_path: str) -> Optional[SectionNode]:
         """Resolve a dot-separated CP2K section path such as `FORCE_EVAL.SUBSYS.KIND[O]`."""
-        if self.state.document is None or not section_path.strip():
-            return None
-        try:
-            segments = parse_path_segments(section_path)
-        except ValueError:
-            return None
-        matches = resolve_sections(self.state.document, segments, create_missing=False)
-        return matches[-1] if matches else None
+        return find_section_in_doc(self.state.document, section_path)
 
     def collect_flat_parameter_map(self) -> dict[str, str]:
-        """Single O(N) AST walk mapping canonical `SECTION.KEYWORD` -> value (25x faster than N queries)."""
-        out: dict[str, str] = {}
-        doc = self.state.document
-        if doc is None:
-            return out
-
-        def _walk(node, prefix: str, *, is_coord: bool = False) -> None:
-            for ch in node.children:
-                if isinstance(ch, SectionNode):
-                    sec_name = ch.canonical_name
-                    sec_path = f"{prefix}.{sec_name}" if prefix else sec_name
-                    if ch.param and ch.param.strip():
-                        out[f"{sec_path}.@PARAM"] = ch.param.strip()
-                    _walk(ch, sec_path, is_coord=(sec_name == "COORD"))
-                elif isinstance(ch, KeyValueNode) and prefix:
-                    kw_raw = ch.canonical_key
-                    if is_coord and kw_raw not in ("SCALED", "UNIT"):
-                        continue
-                    canon_kw = canonical_schema_keyword(prefix, kw_raw)
-                    out[f"{prefix}.{kw_raw}"] = ch.value
-                    out[f"{prefix}.{canon_kw}"] = ch.value
-
-        _walk(doc, "")
-        return out
+        """Single O(N) AST walk mapping canonical `SECTION.KEYWORD` -> value."""
+        return collect_flat_parameter_map(self.state.document)
 
     def get_parameter(self, path_expr: str) -> Optional[str]:
-        if self.state.document is None:
-            return None
-        val = self.engine.get_parameter(self.state.document, path_expr)
-        if val is not None or "." not in path_expr:
-            return val
-        sec_part, _, kw = path_expr.rpartition(".")
-        if kw.strip().upper() == "@PARAM":
-            return None
-        for alias in keyword_aliases_for(sec_part, kw):
-            if alias == kw.strip().upper():
-                continue
-            val = self.engine.get_parameter(self.state.document, f"{sec_part}.{alias}")
-            if val is not None:
-                return val
-        return None
+        return get_parameter_with_aliases(self.engine, self.state.document, path_expr)

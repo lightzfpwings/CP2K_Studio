@@ -292,7 +292,7 @@ def test_matte_viewport_renders_all_models_and_3d_bond_angles(qtbot) -> None:
     import math
     import numpy as np
     from cp2k_studio.core.structure import StructureData, compute_bonds
-    from cp2k_studio.widgets.viewport.matte_canvas import _Matte3DCanvas
+    from cp2k_studio.widgets.viewport.canvas_widgets import _Matte3DCanvas
 
     canvas = _Matte3DCanvas()
     qtbot.addWidget(canvas)
@@ -387,8 +387,10 @@ def test_labels_avoid_atoms_and_bonds_and_preserve_scene(qtbot) -> None:
     )
     assert overlap == 0.0
     # Confirm label rect does NOT overlap the neighboring O atom sphere
+    from cp2k_studio.widgets.viewport.label_placer import point_to_rect_dist
+
     o1 = next((sx, sy, sr) for idx, sx, sy, _, sr in canvas._projected_primary if idx == 1)
-    assert canvas._point_to_rect_dist(o1[0], o1[1], rect.x(), rect.y(), rect.width(), rect.height()) >= o1[2] + 2.5
+    assert point_to_rect_dist(o1[0], o1[1], rect.x(), rect.y(), rect.width(), rect.height()) >= o1[2] + 2.5
 
 
 def test_gpu_vendor_classification_and_render_mode_switching(qtbot) -> None:
@@ -1894,7 +1896,7 @@ def test_presets_bar_predefined_dialog_excludes_and_preserves_structure_basis_ce
 
 def test_gpu_vbo_packers_and_status_readout(qtbot) -> None:
     import numpy as np
-    from cp2k_studio.widgets.viewport.gl_shaders import (
+    from cp2k_studio.widgets.viewport.gl_vbo_packers import (
         aabb_corners,
         pack_bond_quads,
         pack_sphere_quads,

@@ -1,14 +1,13 @@
-"""MainWindow core assembly, controller synchronization, editing actions, and settings."""
+"""MainWindow core assembly, controller synchronization, theme/font scaling, and settings."""
 
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QEasingCurve, QSettings, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QSettings, QTimer, QVariantAnimation
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
-from PySide6.QtWidgets import QApplication, QDockWidget, QLabel, QMainWindow, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QDockWidget, QLabel, QMainWindow, QPushButton
 
-from cp2k_studio import __version__
 from cp2k_studio.core import (
     BUILTIN_COLOR_PACK_ID,
     BUILTIN_LOCALE,
@@ -19,21 +18,37 @@ from cp2k_studio.core import (
     SyncSource,
     get_color_pack_manager,
     get_language_manager,
-    get_precision_preset,
-    get_predefined_template,
     tr,
 )
 from cp2k_studio.widgets.export_image import ImageExportOptions
 from cp2k_studio.widgets.motion import animations_enabled, install_no_wheel_change_filter
-from cp2k_studio.widgets.themes import EditorPalette, ThemeName, apply_theme, get_palette, load_app_icon
-from cp2k_studio.widgets.viewport import GPUInfo, RenderMode
+from cp2k_studio.widgets.themes import (
+    DEFAULT_FONT_SCALE,
+    EditorPalette,
+    ThemeName,
+    apply_theme,
+    clamp_font_scale,
+    get_palette,
+    load_app_icon,
+    parse_font_scale_arg,
+)
+from cp2k_studio.widgets.viewport import RenderMode
 
+from .handlers import _MainWindowHandlersMixin
 from .io_actions import _MainWindowIOActionsMixin, load_builtin_template
 from .layout import _MainWindowLayoutMixin
 from .menus import _MainWindowMenusMixin
+from .pack_actions import _MainWindowPacksMixin
 
 
-class MainWindow(_MainWindowLayoutMixin, _MainWindowMenusMixin, _MainWindowIOActionsMixin, QMainWindow):
+class MainWindow(
+    _MainWindowLayoutMixin,
+    _MainWindowMenusMixin,
+    _MainWindowPacksMixin,
+    _MainWindowHandlersMixin,
+    _MainWindowIOActionsMixin,
+    QMainWindow,
+):
     """CP2K Studio Structure-First desktop workbench."""
 
     def __init__(
@@ -44,6 +59,7 @@ class MainWindow(_MainWindowLayoutMixin, _MainWindowMenusMixin, _MainWindowIOAct
         initial_language: Optional[str] = None,
         initial_render_mode: Optional[RenderMode] = None,
         initial_color_pack: Optional[str] = None,
+        initial_font_scale: Optional[float] = None,
         language_manager: Optional[LanguageManager] = None,
         color_manager: Optional[ColorPackManager] = None,
         restore_settings: bool = True,
@@ -64,11 +80,18 @@ class MainWindow(_MainWindowLayoutMixin, _MainWindowMenusMixin, _MainWindowIOAct
         self._initial_language = initial_language
         self._initial_render_mode: Optional[RenderMode] = initial_render_mode
         self._initial_color_pack: Optional[str] = initial_color_pack
+        self._initial_font_scale: Optional[float] = (
+            clamp_font_scale(initial_font_scale) if initial_font_scale is not None else None
+        )
+        self._font_scale: float = (
+            self._initial_font_scale if self._initial_font_scale is not None else DEFAULT_FONT_SCALE
+        )
         self._render_mode: RenderMode = initial_render_mode or "auto"
         self._palette: EditorPalette = get_palette(initial_theme)
         self._restore_settings = restore_settings
         self._confirm_on_close = confirm_on_close
         self._dock_headers: Dict[str, Tuple[QLabel, QPushButton]] = {}
+        self._font_scale_actions: Dict[int, QAction] = {}
         self._lang_actions: Dict[str, QAction] = {}
         self._lang_action_group: Optional[QActionGroup] = None
         self._color_actions: Dict[str, QAction] = {}
@@ -246,193 +269,54 @@ class MainWindow(_MainWindowLayoutMixin, _MainWindowMenusMixin, _MainWindowIOAct
         else:
             self.status_schema_label.setText(tr("status.schema_builtin"))
 
-    def _goto_inp_line(self, line: int) -> None:
-        self.bottom_dock.setVisible(True)
-        self.bottom_tabs.setCurrentIndex(0)
-        self.editor.goto_line(line)
-
     # ------------------------------------------------------------------
-    # View -> Controller Handlers
+    # Theme, Font Scale & Settings Persistence
     # ------------------------------------------------------------------
-    def _on_fix_selected_from_viewport(self, indices) -> None:
-        if not indices:
-            return
-        self.controller.add_fixed_atoms(indices, source=SyncSource.VIEWPORT)
-        self.viewport.show_toast(
-            tr("toast.fixed_atoms", count=len(self.controller.state.structure.fixed_indices))
-        )
+    def set_font_scale(self, scale: float, *, show_feedback: bool = True) -> float:
+        """Smoothly scale all UI chrome, editor, structure table, and 3D viewport fonts."""
+        new_scale = clamp_font_scale(scale)
+        changed = abs(new_scale - self._font_scale) >= 1e-4
+        self._font_scale = new_scale
+        self._apply_theme(self._theme)
+        if show_feedback and changed:
+            msg = tr("msg.font_scale_changed", pct=int(round(new_scale * 100)))
+            self.statusBar().showMessage(msg, 2500)
+            self.viewport.show_toast(msg, duration_ms=1400)
+        return self._font_scale
 
-    def _on_unfix_selected_from_viewport(self, indices) -> None:
-        if not indices:
-            return
-        before = len(self.controller.state.structure.fixed_indices)
-        if not self.controller.remove_fixed_atoms(indices, source=SyncSource.VIEWPORT):
-            return
-        remaining = len(self.controller.state.structure.fixed_indices)
-        removed = max(0, before - remaining)
-        if remaining == 0:
-            self.viewport.show_toast(tr("toast.unfixed_all"))
-        else:
-            self.viewport.show_toast(
-                tr("toast.unfixed_atoms", removed=removed, remaining=remaining)
-            )
+    def _sync_font_scale_controls(self) -> None:
+        pct = int(round(self._font_scale * 100))
+        if hasattr(self, "font_scale_slider"):
+            self.font_scale_slider.set_scale(self._font_scale)
+        if hasattr(self, "status_scale_btn"):
+            self.status_scale_btn.setText(f"Aa {pct}%")
+        for preset_pct, act in self._font_scale_actions.items():
+            act.setChecked(preset_pct == pct)
 
-    def _on_molecule_transformed_from_viewport(self, new_positions, mode: str) -> None:
-        self.editor.flush_pending_edits()
-        desc = "Rotate Molecule" if mode == "rotate" else "Translate Molecule"
-        self.controller.update_atom_positions(
-            new_positions,
-            description=desc,
-            source=SyncSource.VIEWPORT,
-        )
-
-    def _on_editor_text_committed(self, text: str) -> None:
-        self.controller.update_text(text, source=SyncSource.EDITOR)
-
-    def _on_inspector_param_changed(self, path_expr: str, value: str) -> None:
-        self.editor.flush_pending_edits()
-        try:
-            self.controller.set_parameter(path_expr, value, source=SyncSource.FORM)
-        except Exception as exc:  # pragma: no cover
-            QMessageBox.warning(self, tr("dialog.param_update_failed"), str(exc))
-
-    def _on_inspector_param_deleted(self, path_expr: str) -> None:
-        self.editor.flush_pending_edits()
-        try:
-            self.controller.delete_parameter(path_expr, source=SyncSource.FORM)
-        except Exception as exc:  # pragma: no cover
-            QMessageBox.warning(self, tr("dialog.param_delete_failed"), str(exc))
-
-    def _on_schema_param_changed(self, path_expr: str, value: str) -> None:
-        self.editor.flush_pending_edits()
-        try:
-            self.controller.set_parameter(path_expr, value, source=SyncSource.FORM, create_missing=True)
-        except Exception as exc:  # pragma: no cover
-            QMessageBox.warning(self, tr("dialog.param_update_failed"), str(exc))
-
-    def _on_schema_param_reset(self, path_expr: str) -> None:
-        self.editor.flush_pending_edits()
-        try:
-            self.controller.delete_parameter(path_expr, source=SyncSource.FORM, prune_empty_sections=True)
-        except Exception as exc:  # pragma: no cover
-            QMessageBox.warning(self, tr("dialog.param_delete_failed"), str(exc))
-
-    def action_apply_template(
-        self,
-        template_id: str,
-        precision_id: Optional[str] = None,
-    ) -> None:
-        self.editor.flush_pending_edits()
-        tpl = get_predefined_template(template_id)
-        if tpl is None:
-            return
-        pid = precision_id or self.presets_bar.selected_precision_id()
-        self.presets_bar.set_selected_template(template_id)
-        self.presets_bar.set_selected_precision(pid)
-        self.controller.apply_predefined_template(
-            template_id,
-            precision_id=pid,
-            preserve_structure=True,
-        )
-        prec = get_precision_preset(pid)
-        label = (
-            f"{tpl.short_name()} · {prec.display_name()}"
-            if prec is not None
-            else tpl.display_name()
-        )
-        msg = tr("msg.template_applied", name=label)
-        self.statusBar().showMessage(msg, 4000)
-        self.viewport.show_toast(msg, duration_ms=2200)
-
-    def action_undo(self) -> None:
-        self.editor.flush_pending_edits()
-        self.controller.undo()
-
-    def action_redo(self) -> None:
-        self.editor.flush_pending_edits()
-        self.controller.redo()
-
-    def action_format_document(self) -> None:
-        self.editor.flush_pending_edits()
-        changed = self.controller.format_document(preserve_comments=False)
-        msg = tr("msg.formatted") if changed else tr("msg.already_formatted")
-        self.statusBar().showMessage(msg, 3000)
-
-    def action_toggle_abbreviations(self, checked: bool) -> None:
-        self.editor.flush_pending_edits()
-        self.controller.set_use_abbreviations(bool(checked), apply_now=True)
-        self.act_use_abbreviations.setChecked(self.controller.use_abbreviations)
-        msg = tr("msg.abbreviations_enabled") if self.controller.use_abbreviations else tr("msg.abbreviations_disabled")
-        self.statusBar().showMessage(msg, 3200)
-        self.viewport.show_toast(msg, duration_ms=1900)
-
-    def action_show_input_drawer(self) -> None:
-        if self.bottom_dock.isVisible():
-            self.bottom_dock.setVisible(False)
-        else:
-            self.bottom_dock.setVisible(True)
-            self.bottom_tabs.setCurrentIndex(0)
-
-    def _refresh_render_active_label(self, info: GPUInfo) -> None:
-        self.act_render_active.setText(tr("action.render_active", adapter=info.short_label))
-        if hasattr(self, "status_gpu_label"):
-            if info.backend == "opengl" and info.hardware_accelerated:
-                self.status_gpu_label.setText(tr("status.render_gpu", adapter=info.short_label))
-            else:
-                self.status_gpu_label.setText(tr("status.render_cpu"))
-            self.status_gpu_label.setToolTip(tr("status.render_tip"))
-
-    def _on_render_backend_changed(self, info: GPUInfo) -> None:
-        self._refresh_render_active_label(info)
-
-    def _switch_render_mode(self, mode: RenderMode, *, show_feedback: bool = True) -> None:
-        active_mode = self.viewport.set_render_mode(mode)
-        self._render_mode = active_mode
-        self.act_render_auto.setChecked(active_mode == "auto")
-        self.act_render_opengl.setChecked(active_mode == "opengl")
-        self.act_render_software.setChecked(active_mode == "software")
-        self._refresh_render_active_label(self.viewport.gpu_info)
-        if show_feedback:
-            msg = tr("msg.render_mode_switched", adapter=self.viewport.gpu_info.short_label)
-            self.statusBar().showMessage(msg, 3000)
-            self.viewport.show_toast(msg, duration_ms=1900)
-
-    def action_reset_layout(self) -> None:
-        for dock in (self.structure_dock, self.options_dock, self.bottom_dock):
-            dock.setFloating(False)
-            dock.setVisible(True)
-        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.structure_dock)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.bottom_dock)
-        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.options_dock)
-        self.setCorner(Qt.Corner.BottomLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea)
-        self.setCorner(Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)
-        self._apply_default_dock_proportions(animate=True)
-
-    def action_about(self) -> None:
-        QMessageBox.about(
-            self,
-            tr("dialog.about_title"),
-            f'<div style="font-size: 14pt; font-weight: 600; margin-bottom: 6px;">'
-            f"CP2K Studio v{__version__}</div>"
-            + tr("dialog.about_body"),
-        )
-
-    # ------------------------------------------------------------------
-    # Theme & Settings Persistence
-    # ------------------------------------------------------------------
     def _apply_theme(self, theme: ThemeName) -> None:
         self._theme = theme
         app = QApplication.instance()
         if isinstance(app, QApplication):
-            self._palette = apply_theme(app, theme, prefer_cjk=self._lang_mgr.is_cjk)
+            self._palette = apply_theme(
+                app,
+                theme,
+                prefer_cjk=self._lang_mgr.is_cjk,
+                font_scale=self._font_scale,
+            )
         else:
             self._palette = get_palette(theme)
+        self.editor.set_font_scale(self._font_scale)
         self.editor.apply_palette(self._palette)
+        self.structure_panel.set_font_scale(self._font_scale)
+        self.inspector.set_font_scale(self._font_scale)
+        self.schema_browser.set_font_scale(self._font_scale)
+        self.viewport.set_font_scale(self._font_scale, prefer_cjk=self._lang_mgr.is_cjk)
         self.viewport.set_theme(theme)
         self.options_panel.tabs.set_indicator_color(self._palette.accent_fg)
         self.bottom_tabs.set_indicator_color(self._palette.accent_fg)
         self.act_theme_light.setChecked(theme == "light")
         self.act_theme_dark.setChecked(theme == "dark")
+        self._sync_font_scale_controls()
 
     def _load_ui_settings(self) -> None:
         if self._initial_language is None:
@@ -444,6 +328,10 @@ class MainWindow(_MainWindowLayoutMixin, _MainWindowMenusMixin, _MainWindowIOAct
             saved_cp = str(self._settings.value("ui/color_pack_v1", BUILTIN_COLOR_PACK_ID))
             if not self._color_mgr.set_color_pack(saved_cp):
                 self._color_mgr.set_color_pack(BUILTIN_COLOR_PACK_ID)
+
+        if self._initial_font_scale is None:
+            saved_scale = self._settings.value("ui/font_scale_v1", DEFAULT_FONT_SCALE)
+            self._font_scale = parse_font_scale_arg(saved_scale)
 
         saved_theme = str(self._settings.value("ui/theme_v4", self._theme))
         theme: ThemeName = "dark" if saved_theme == "dark" else "light"
@@ -476,6 +364,7 @@ class MainWindow(_MainWindowLayoutMixin, _MainWindowMenusMixin, _MainWindowIOAct
             self._settings.setValue("ui/language_v1", self._lang_mgr.current_code)
             self._settings.setValue("ui/color_pack_v1", self._color_mgr.current_id)
             self._settings.setValue("ui/theme_v4", self._theme)
+            self._settings.setValue("ui/font_scale_v1", self._font_scale)
             self._settings.setValue("ui/render_mode_v1", self._render_mode)
             self._settings.setValue("ui/use_abbreviations_v1", self.controller.use_abbreviations)
             self._settings.setValue("ui/geometry_v5", self.saveGeometry())

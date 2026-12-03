@@ -9,7 +9,23 @@ from pathlib import Path
 
 
 def _ensure_stdio() -> None:
-    """Prevent AttributeError on Windows windowed (`console=False`) builds when stdio is None."""
+    """Attach parent console for Windows CLI invocations, or redirect None stdio safely."""
+    if sys.platform == "win32" and (sys.stdout is None or sys.stderr is None):
+        try:
+            from cp2k_studio.cli import should_dispatch_cli
+
+            if should_dispatch_cli(sys.argv[1:]):
+                import ctypes
+
+                if ctypes.windll.kernel32.AttachConsole(-1):
+                    if sys.stdout is None:
+                        sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+                    if sys.stderr is None:
+                        sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+                    if sys.stdin is None:
+                        sys.stdin = open("CONIN$", "r", encoding="utf-8")
+        except Exception:
+            pass
     if sys.stdout is None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
@@ -17,12 +33,16 @@ def _ensure_stdio() -> None:
 
 
 def _run_smoke_test() -> int:
-    """Verify frozen bundle imports, bundled assets, VTK volumetric stack, and offscreen MainWindow."""
+    """Verify frozen bundle imports, bundled assets, CLI, VTK volumetric stack, and offscreen MainWindow."""
     from PySide6.QtWidgets import QApplication
     import ase.io  # noqa: F401
     import cp2k_studio.core.inp  # noqa: F401
+    from cp2k_studio.cli import CLI_SUBCOMMANDS
     from vtkmodules.vtkFiltersCore import vtkFlyingEdges3D, vtkWindowedSincPolyDataFilter  # noqa: F401
     from vtkmodules.vtkImagingCore import vtkImageResize  # noqa: F401
+
+    if "inspect" not in CLI_SUBCOMMANDS or "render" not in CLI_SUBCOMMANDS:
+        raise RuntimeError("Headless CLI subcommands missing in frozen binary.")
 
     from cp2k_studio import __version__
     from cp2k_studio.core import CP2KEngine, DocumentController, get_color_pack_manager, get_language_manager

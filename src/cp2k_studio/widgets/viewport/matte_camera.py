@@ -9,19 +9,27 @@ import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, Qt, QVariantAnimation
 from PySide6.QtGui import QColor
 
-from cp2k_studio.core.structure import DisplayScene, StructureData, build_display_scene, get_display_radius
+from cp2k_studio.core.structure import DisplayScene, StructureData, build_display_scene
 from cp2k_studio.core.volumetric import IsosurfaceMesh
 from cp2k_studio.widgets.motion import animations_enabled
-from cp2k_studio.widgets.themes import ThemeName, make_monospace_font
+from cp2k_studio.widgets.themes import (
+    ThemeName,
+    clamp_font_scale,
+    get_font_scale,
+    make_monospace_font,
+    make_ui_font,
+)
+
 from .geometry import (
     _ROTATE_AXES,
     _axis_angle_matrix,
     _nearest_so3,
     _so3_axis_angle,
 )
+from .matte_projection import _MatteProjectionMixin
 
 
-class _MatteCameraMixin:
+class _MatteCameraMixin(_MatteProjectionMixin):
     """Manages camera orientation, animated transitions, zoom, and scene buffers."""
 
     def _init_matte_state(self) -> None:
@@ -69,7 +77,6 @@ class _MatteCameraMixin:
         self._projected_atoms_all_data: List[Tuple[float, float, float]] = []
         self._projected_bond_segs_data: List[Tuple[float, float, float, float, float]] = []
 
-        # Cached frame projection & active Alt-drag single-molecule transform state
         self._last_frame_center = np.zeros(3, dtype=float)
         self._last_frame_fit_radius = 1.4
         self._last_frame_scale = 40.0
@@ -87,7 +94,6 @@ class _MatteCameraMixin:
         self._mol_drag_trans = np.zeros(3, dtype=float)
         self._mol_drag_frame: Optional[Tuple[np.ndarray, float, float]] = None
 
-        # Smooth SO(3) camera glide animation
         self._cam_start = np.eye(3, dtype=float)
         self._cam_end = np.eye(3, dtype=float)
         self._rot_anim_axis: Optional[np.ndarray] = None
@@ -104,17 +110,24 @@ class _MatteCameraMixin:
         self._cam_anim.setEndValue(1.0)
         self._cam_anim.valueChanged.connect(self._on_cam_anim_tick)
 
-        # Inertial wheel zoom animation
         self._zoom_anim = QVariantAnimation(self)
         self._zoom_anim.setDuration(135)
         self._zoom_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._zoom_anim.valueChanged.connect(self._on_zoom_anim_tick)
 
-        self._mono_font = make_monospace_font(9.5)
+        self._font_scale: float = get_font_scale()
+        self._mono_font = make_monospace_font(9.5, scale=self._font_scale)
+        self._ui_font = make_ui_font(9.8, scale=self._font_scale)
 
         self._init_default_view()
 
-    def copy_camera_from(self, other: "_Matte3DRendererMixin") -> None:
+    def set_font_scale(self, scale: float, *, prefer_cjk: bool = False) -> None:
+        self._font_scale = clamp_font_scale(scale)
+        self._mono_font = make_monospace_font(9.5, scale=self._font_scale)
+        self._ui_font = make_ui_font(9.8, prefer_cjk=prefer_cjk, scale=self._font_scale)
+        self.update()
+
+    def copy_camera_from(self, other) -> None:
         """Synchronize camera orientation, zoom, and pan seamlessly when switching render mode."""
         self._cam_anim.stop()
         self._zoom_anim.stop()
@@ -130,7 +143,6 @@ class _MatteCameraMixin:
         self._proj_lists_dirty = True
 
     def set_isosurface(self, mesh: Optional[IsosurfaceMesh]) -> None:
-        """Attach or clear a 3D orbital / volumetric isosurface mesh overlay."""
         self._isosurface = mesh
         self._cached_bounds = None
         self._pick_cache_key = None
@@ -156,10 +168,7 @@ class _MatteCameraMixin:
         st = self._structure
         if st.natoms > 0:
             spans = st.positions.max(axis=0) - st.positions.min(axis=0)
-            if spans[2] < 0.35 * max(spans[0], spans[1], 1e-6):
-                yaw, pitch = 0.05, 0.11
-            else:
-                yaw, pitch = 0.32, 0.22
+            yaw, pitch = (0.05, 0.11) if spans[2] < 0.35 * max(spans[0], spans[1], 1e-6) else (0.32, 0.22)
         else:
             yaw, pitch = 0.32, 0.22
         cy, sy = math.cos(yaw), math.sin(yaw)
@@ -212,7 +221,6 @@ class _MatteCameraMixin:
         *,
         animate: bool = True,
     ) -> None:
-        """Incrementally rotate the camera around screen axes in 6 directions by angle_deg."""
         axis_tuple = _ROTATE_AXES.get(direction.lower())
         if axis_tuple is None:
             raise ValueError(f"Unknown rotation direction: {direction!r}")
@@ -275,8 +283,7 @@ class _MatteCameraMixin:
                 rot = _axis_angle_matrix(self._rot_anim_axis, t * self._rot_anim_angle)
                 self._camera = _nearest_so3(rot @ self._cam_start)
         else:
-            blended = (1.0 - t) * self._cam_start + t * self._cam_end
-            self._camera = _nearest_so3(blended)
+            self._camera = _nearest_so3((1.0 - t) * self._cam_start + t * self._cam_end)
         self._zoom = (1.0 - t) * self._zoom_start + t * self._zoom_end
         self._pan = QPointF(
             (1.0 - t) * self._pan_start.x() + t * self._pan_end.x(),
@@ -344,169 +351,11 @@ class _MatteCameraMixin:
     def reset_camera(self, *, animate: bool = True) -> None:
         self._animate_camera_to(self._default_camera_matrix(), 1.0, QPointF(0.0, 0.0), animate=animate)
 
-    def set_axis_view(self, axis: str) -> None:
+    def set_axis_view(self, axis: str, *, animate: bool = True) -> None:
         if axis == "x":
             target = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]], dtype=float)
         elif axis == "y":
             target = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]], dtype=float)
         else:
             target = np.eye(3, dtype=float)
-        self._animate_camera_to(target, self._zoom, QPointF(0.0, 0.0), animate=True)
-
-    # ------------------------------------------------------------------
-    # Vectorized on-demand projection & lazy overlay/picking caches
-    # ------------------------------------------------------------------
-    def _ensure_projected_arrays(self) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
-        scene = self._display_scene
-        m = len(scene.symbols)
-        if m == 0:
-            self._proj_coords_np = np.zeros((0, 3), dtype=np.float64)
-            self._proj_radii_np = np.zeros((0,), dtype=np.float64)
-            self._pickable_mask_np = np.zeros((0,), dtype=bool)
-            return self._proj_coords_np, self._proj_radii_np
-
-        w = float(self._last_frame_w) if self._last_frame_w > 1.0 else float(max(1, self.width()))
-        h = float(self._last_frame_h) if self._last_frame_h > 1.0 else float(max(1, self.height()))
-        if self._mol_drag_frame is not None:
-            center = self._mol_drag_frame[0]
-            scale = (min(w, h) * 0.44 / self._mol_drag_frame[1]) * self._zoom
-        else:
-            center = self._last_frame_center
-            scale = float(self._last_frame_scale)
-
-        key = (
-            id(scene),
-            self._scene_positions_version,
-            w,
-            h,
-            center.tobytes(),
-            self._camera.tobytes(),
-            scale,
-            float(self._pan.x()),
-            float(self._pan.y()),
-            self._model,
-        )
-        if key == self._pick_cache_key and self._proj_coords_np is not None and self._proj_radii_np is not None:
-            return self._proj_coords_np, self._proj_radii_np
-
-        rel = (scene.positions - center) @ self._camera.T
-        proj = np.empty((m, 3), dtype=np.float64)
-        proj[:, 0] = w * 0.5 + float(self._pan.x()) + rel[:, 0] * scale
-        proj[:, 1] = h * 0.5 + float(self._pan.y()) - rel[:, 1] * scale
-        proj[:, 2] = rel[:, 2]
-
-        if self._model == "wireframe":
-            radii_px = np.full(m, 2.0, dtype=np.float64)
-        else:
-            if self._cached_radii_np is None or len(self._cached_radii_np) != m:
-                sym_map = {s: float(get_display_radius(s, self._model)) for s in set(scene.symbols)}
-                self._cached_radii_np = np.fromiter((sym_map[s] for s in scene.symbols), dtype=np.float64, count=m)
-            radii_px = np.maximum(2.4, self._cached_radii_np * scale)
-
-        roles = np.asarray(scene.roles, dtype=np.int32)
-        self._proj_coords_np = proj
-        self._proj_radii_np = radii_px
-        self._pickable_mask_np = roles != 2
-        self._pick_cache_key = key
-        return proj, radii_px
-
-    def _ensure_overlay_lists(self) -> None:
-        if not self._proj_lists_dirty:
-            return
-        self._proj_lists_dirty = False
-        scene = self._display_scene
-        m = len(scene.symbols)
-        if m == 0:
-            self._projected_primary_data = []
-            self._projected_pickable_data = []
-            self._projected_pickable_bonds_data = []
-            self._projected_atoms_all_data = []
-            self._projected_bond_segs_data = []
-            return
-
-        proj, radii_px = self._ensure_projected_arrays()
-        assert proj is not None and radii_px is not None
-        xs = proj[:, 0].tolist()
-        ys = proj[:, 1].tolist()
-        zs = proj[:, 2].tolist()
-        rs = radii_px.tolist()
-        roles = scene.roles
-        origs = scene.orig_indices
-
-        primary: List[Tuple[int, float, float, float, float]] = []
-        pickable: List[Tuple[int, float, float, float, float]] = []
-        atoms_all: List[Tuple[float, float, float]] = []
-        for idx in range(m):
-            sx, sy, sz, sr = xs[idx], ys[idx], zs[idx], rs[idx]
-            atoms_all.append((sx, sy, sr))
-            role = roles[idx]
-            if role == 0:
-                entry = (origs[idx], sx, sy, sz, sr)
-                primary.append(entry)
-                pickable.append(entry)
-            elif role == 1:
-                pickable.append((origs[idx], sx, sy, sz, sr))
-
-        bond_segs: List[Tuple[float, float, float, float, float]] = []
-        pick_bonds: List[Tuple[int, float, float, float, float, float, float]] = []
-        if self._model != "space-filling" and scene.bonds:
-            scale = float(self._last_frame_scale)
-            half_w = 0.8 if self._model == "wireframe" else max(0.8, 0.095 * scale)
-            for i, j in scene.bonds:
-                x0, y0, z0 = xs[i], ys[i], zs[i]
-                x1, y1, z1 = xs[j], ys[j], zs[j]
-                bond_segs.append((x0, y0, x1, y1, half_w))
-                if roles[i] != 2 and roles[j] != 2:
-                    pick_bonds.append((origs[i], x0, y0, x1, y1, 0.5 * (z0 + z1), half_w))
-
-        self._projected_primary_data = primary
-        self._projected_pickable_data = pickable
-        self._projected_atoms_all_data = atoms_all
-        self._projected_bond_segs_data = bond_segs
-        self._projected_pickable_bonds_data = pick_bonds
-
-    @property
-    def _projected_primary(self) -> List[Tuple[int, float, float, float, float]]:
-        self._ensure_overlay_lists()
-        return self._projected_primary_data
-
-    @_projected_primary.setter
-    def _projected_primary(self, value: List[Tuple[int, float, float, float, float]]) -> None:
-        self._projected_primary_data = value
-        self._proj_lists_dirty = False
-
-    @property
-    def _projected_pickable(self) -> List[Tuple[int, float, float, float, float]]:
-        self._ensure_overlay_lists()
-        return self._projected_pickable_data
-
-    @_projected_pickable.setter
-    def _projected_pickable(self, value: List[Tuple[int, float, float, float, float]]) -> None:
-        self._projected_pickable_data = value
-
-    @property
-    def _projected_pickable_bonds(self) -> List[Tuple[int, float, float, float, float, float, float]]:
-        self._ensure_overlay_lists()
-        return self._projected_pickable_bonds_data
-
-    @_projected_pickable_bonds.setter
-    def _projected_pickable_bonds(self, value: List[Tuple[int, float, float, float, float, float, float]]) -> None:
-        self._projected_pickable_bonds_data = value
-
-    @property
-    def _projected_atoms_all(self) -> List[Tuple[float, float, float]]:
-        self._ensure_overlay_lists()
-        return self._projected_atoms_all_data
-
-    @_projected_atoms_all.setter
-    def _projected_atoms_all(self, value: List[Tuple[float, float, float]]) -> None:
-        self._projected_atoms_all_data = value
-
-    @property
-    def _projected_bond_segs(self) -> List[Tuple[float, float, float, float, float]]:
-        self._ensure_overlay_lists()
-        return self._projected_bond_segs_data
-
-    @_projected_bond_segs.setter
-    def _projected_bond_segs(self, value: List[Tuple[float, float, float, float, float]]) -> None:
-        self._projected_bond_segs_data = value
+        self._animate_camera_to(target, self._zoom, QPointF(0.0, 0.0), animate=animate)

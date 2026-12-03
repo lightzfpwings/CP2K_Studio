@@ -18,6 +18,7 @@ from cp2k_studio.core.structure import (
 )
 
 from .engine import PathLike
+from .queries import prune_empty_optional_sections, resolve_alias_path_in_doc
 from .state import ChangeEvent, SyncSource
 
 
@@ -301,7 +302,7 @@ class _ControllerOperationsMixin:
             if deleted_any:
                 modified.append(path_expr)
         for path_expr, value in set_items:
-            target_path = self._resolve_alias_path_in_doc(doc, path_expr)
+            target_path = resolve_alias_path_in_doc(self.engine, doc, path_expr)
             if set_param(doc, target_path, value, create_missing=True, source="studio"):
                 modified.append(path_expr)
         rendered = format_document(
@@ -312,4 +313,64 @@ class _ControllerOperationsMixin:
             source=source,
             description=description,
             modified_paths=tuple(modified),
+        )
+
+    def set_parameter(
+        self,
+        path_expr: str,
+        value: str,
+        *,
+        source: SyncSource = SyncSource.FORM,
+        create_missing: bool = True,
+    ) -> bool:
+        target_path = resolve_alias_path_in_doc(self.engine, self.state.document, path_expr)
+        rendered, changes = self.engine.set_parameter(
+            self.state.text,
+            target_path,
+            value,
+            file_path=self.state.file_path,
+            create_missing=create_missing,
+            preserve_comments=self.preserve_comments,
+        )
+        if not changes and rendered == self.state.text:
+            return False
+        return self._apply_new_text(
+            rendered,
+            source=source,
+            description=f"Set {path_expr}",
+            modified_paths=(path_expr,),
+        )
+
+    def delete_parameter(
+        self,
+        path_expr: str,
+        *,
+        source: SyncSource = SyncSource.FORM,
+        prune_empty_sections: bool = False,
+    ) -> bool:
+        doc = self.engine.parse(self.state.text, file_path=self.state.file_path)
+        deleted_any = False
+        if "." in path_expr and not path_expr.upper().endswith(".@PARAM"):
+            sec_part, _, kw = path_expr.rpartition(".")
+            for alias in keyword_aliases_for(sec_part, kw):
+                if delete_param(doc, f"{sec_part}.{alias}", source="studio"):
+                    deleted_any = True
+        else:
+            deleted_any = bool(delete_param(doc, path_expr, source="studio"))
+
+        if not deleted_any:
+            return False
+
+        if prune_empty_sections and "." in path_expr:
+            sec_part, _, _ = path_expr.rpartition(".")
+            prune_empty_optional_sections(doc, sec_part)
+
+        rendered = format_document(
+            doc, self.engine.gui_format_options(preserve_comments=self.preserve_comments)
+        )
+        return self._apply_new_text(
+            rendered,
+            source=source,
+            description=f"Delete {path_expr}",
+            modified_paths=(path_expr,),
         )

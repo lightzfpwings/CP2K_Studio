@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional
 
 import numpy as np
 
-from .models import PathLike, StructureData, _cell_from_abc_angles, _get_ase_element_tables
+from .models import PathLike, StructureData
+from .text_formats import parse_gaussian_gjf_file, parse_mol2_file, parse_orca_input_file
 
 _CP2K_SECTION_RE = re.compile(
     r"^\s*(?:&(?:GLOBAL|FORCE_EVAL|SUBSYS|COORD|CELL|DFT|MOTION|GEO_OPT|CELL_OPT|MD|SCF|XC|MGRID|QS|KIND|END)\b|@(?:SET|INCLUDE|IF)\b)",
@@ -67,13 +67,11 @@ def is_cp2k_input_file(path: PathLike) -> bool:
             return True
         if not text.strip():
             return True
-        # Distinguish non-CP2K .inp files (e.g. ORCA `* xyz` or QE `ATOMIC_POSITIONS`)
         if re.search(r"^\s*\*\s*xyz\b", text, re.IGNORECASE | re.MULTILINE):
             return False
         if re.search(r"^\s*ATOMIC_POSITIONS\b", text, re.IGNORECASE | re.MULTILINE):
             return False
         return ext in (".inc", ".restart", ".cp2k")
-    # Unknown/generic extensions (.txt, etc.): require strong CP2K markers including &END
     upper_hits = {m.strip().upper() for m in matches}
     return bool(
         ("&FORCE_EVAL" in upper_hits or "&GLOBAL" in upper_hits or "&SUBSYS" in upper_hits)
@@ -96,11 +94,7 @@ def compute_non_periodic_cubic_cell_size(structure: StructureData, *, padding: f
 
 
 def apply_centered_cubic_cell(structure: StructureData, *, padding: float = 5.0) -> StructureData:
-    """Wrap a non-periodic molecule in a centered `L × L × L` cubic cell with `PERIODIC NONE`.
-
-    `L = max(Xmax - Xmin, Ymax - Ymin, Zmax - Zmin) + padding`, and the molecule's bounding-box
-    center is translated to `(L/2, L/2, L/2)` so all atoms sit symmetrically inside the box.
-    """
+    """Wrap a non-periodic molecule in a centered `L × L × L` cubic cell with `PERIODIC NONE`."""
     if structure.natoms == 0:
         return structure
     pos = np.asarray(structure.positions, dtype=float)
@@ -127,255 +121,25 @@ def _is_dummy_pdb_unit_cell(cell: Optional[np.ndarray], natoms: int) -> bool:
     norms = np.linalg.norm(cell, axis=1)
     if not np.allclose(norms, 1.0, atol=1e-3):
         return False
-    dots = [abs(float(np.dot(cell[0], cell[1]))), abs(float(np.dot(cell[0], cell[2]))), abs(float(np.dot(cell[1], cell[2])))]
+    dots = [
+        abs(float(np.dot(cell[0], cell[1]))),
+        abs(float(np.dot(cell[0], cell[2]))),
+        abs(float(np.dot(cell[1], cell[2]))),
+    ]
     return max(dots) < 1e-2
 
 
-@lru_cache(maxsize=512)
-def _symbol_from_token(token: str) -> Optional[str]:
-    clean = re.sub(r"\(.*\)$", "", token.strip())
-    if not clean:
-        return None
-    tables = _get_ase_element_tables()
-    if clean.isdigit():
-        try:
-            from ase.data import chemical_symbols
-
-            z = int(clean)
-            if 1 <= z < len(chemical_symbols):
-                return chemical_symbols[z]
-        except Exception:
-            return None
-    el_raw = re.sub(r"[^A-Za-z].*$", "", clean)
-    if not el_raw:
-        return None
-    sym = el_raw[0].upper() + el_raw[1:].lower()
-    if tables is not None:
-        atomic_numbers = tables[0]
-        if sym in atomic_numbers:
-            return sym
-        if len(sym) > 1 and sym[0] in atomic_numbers:
-            return sym[0]
-    return sym
-
-
-def _parse_gaussian_gjf_file(path: Path) -> StructureData:
-    """Robust parser for Gaussian `.gjf`/`.com` inputs (supports freeze flags, atomic numbers, Tv)."""
-    lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    idx = 0
-    n = len(lines)
-    # 1. Skip link0 (%) and route (#) sections until blank line
-    saw_route = False
-    while idx < n:
-        s = lines[idx].strip()
-        if s.startswith("#"):
-            saw_route = True
-        elif saw_route and not s:
-            idx += 1
-            break
-        idx += 1
-    # Skip extra blank lines before title
-    while idx < n and not lines[idx].strip():
-        idx += 1
-    # 2. Skip title lines until blank line
-    while idx < n and lines[idx].strip():
-        idx += 1
-    while idx < n and not lines[idx].strip():
-        idx += 1
-    # 3. Charge & multiplicity line
-    if idx < n:
-        cm_tokens = lines[idx].strip().split()
-        if len(cm_tokens) >= 2:
-            try:
-                int(cm_tokens[0])
-                int(cm_tokens[1])
-                idx += 1
-            except ValueError:
-                pass
-
-    symbols: List[str] = []
-    positions: List[List[float]] = []
-    fixed_indices: Set[int] = set()
-    tv_vectors: List[List[float]] = []
-
-    while idx < n:
-        s = lines[idx].strip()
-        idx += 1
-        if not s:
-            if symbols:
-                break
-            continue
-        tokens = s.replace("D", "E").replace("d", "e").split()
-        if len(tokens) < 4:
-            if symbols:
-                break
-            continue
-        head = tokens[0].strip()
-        if head.upper() == "TV":
-            try:
-                tv_vectors.append([float(tokens[1]), float(tokens[2]), float(tokens[3])])
-                continue
-            except ValueError:
-                pass
-        sym = _symbol_from_token(head)
-        if sym is None:
-            if symbols:
-                break
-            continue
-        xyz: Optional[List[float]] = None
-        is_fixed = False
-        if len(tokens) >= 5:
-            try:
-                flag = int(tokens[1])
-                xyz = [float(tokens[2]), float(tokens[3]), float(tokens[4])]
-                is_fixed = flag < 0
-            except ValueError:
-                xyz = None
-        if xyz is None:
-            try:
-                xyz = [float(tokens[1]), float(tokens[2]), float(tokens[3])]
-            except ValueError:
-                if symbols:
-                    break
-                continue
-        if is_fixed:
-            fixed_indices.add(len(symbols))
-        symbols.append(sym)
-        positions.append(xyz)
-
-    if not symbols:
-        raise ValueError(f"Could not parse atomic coordinates from Gaussian file: {path.name}")
-
-    cell: Optional[np.ndarray] = None
-    pbc: Tuple[bool, bool, bool] = (False, False, False)
-    if len(tv_vectors) == 3:
-        cell = np.array(tv_vectors, dtype=float)
-        pbc = (True, True, True)
-    return StructureData(
-        symbols=symbols,
-        kinds=list(symbols),
-        positions=np.array(positions, dtype=float),
-        cell=cell,
-        pbc=pbc,
-        fixed_indices=fixed_indices,
-        source_note=f"Imported: {path.name}",
-    )
-
-
-def _parse_mol2_file(path: Path) -> StructureData:
-    """Parse Sybyl TRIPOS `.mol2` structure files (including optional `@<TRIPOS>CRYSIN` cell)."""
-    lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    section = ""
-    symbols: List[str] = []
-    positions: List[List[float]] = []
-    charges: List[Optional[float]] = []
-    cell: Optional[np.ndarray] = None
-    pbc: Tuple[bool, bool, bool] = (False, False, False)
-
-    for raw in lines:
-        s = raw.strip()
-        if not s or s.startswith("#"):
-            continue
-        if s.startswith("@<TRIPOS>"):
-            section = s.upper()
-            continue
-        if section == "@<TRIPOS>ATOM":
-            tokens = s.split()
-            if len(tokens) < 6:
-                continue
-            try:
-                x, y, z = float(tokens[2]), float(tokens[3]), float(tokens[4])
-            except ValueError:
-                continue
-            atom_type = tokens[5].split(".", 1)[0]
-            sym = _symbol_from_token(atom_type) or _symbol_from_token(tokens[1]) or "X"
-            symbols.append(sym)
-            positions.append([x, y, z])
-            q_val: Optional[float] = None
-            if len(tokens) >= 9:
-                try:
-                    q_val = float(tokens[8])
-                except ValueError:
-                    q_val = None
-            charges.append(q_val)
-        elif section == "@<TRIPOS>CRYSIN":
-            tokens = s.split()
-            if len(tokens) >= 6:
-                try:
-                    abc = [float(tokens[0]), float(tokens[1]), float(tokens[2])]
-                    ang = [float(tokens[3]), float(tokens[4]), float(tokens[5])]
-                    if min(abc) > 1e-4:
-                        cell = _cell_from_abc_angles(abc, ang)
-                        pbc = (True, True, True)
-                except ValueError:
-                    pass
-
-    if not symbols:
-        raise ValueError(f"No atoms found in MOL2 file: {path.name}")
-    has_nonzero_q = any(q is not None and abs(q) > 1e-12 for q in charges)
-    return StructureData(
-        symbols=symbols,
-        kinds=list(symbols),
-        positions=np.array(positions, dtype=float),
-        cell=cell,
-        pbc=pbc,
-        charges=charges if has_nonzero_q else [],
-        source_note=f"Imported: {path.name}",
-    )
-
-
-def _parse_orca_input_file(path: Path) -> StructureData:
-    """Parse Cartesian `* xyz <charge> <mult> ... *` block from an ORCA input file."""
-    lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    in_xyz = False
-    symbols: List[str] = []
-    positions: List[List[float]] = []
-    for raw in lines:
-        s = raw.strip()
-        if not in_xyz:
-            if re.match(r"^\*\s*xyz\b", s, re.IGNORECASE):
-                in_xyz = True
-            continue
-        if s.startswith("*"):
-            break
-        if not s or s.startswith("#"):
-            continue
-        tokens = s.split()
-        if len(tokens) < 4:
-            continue
-        sym = _symbol_from_token(tokens[0])
-        if sym is None:
-            continue
-        try:
-            positions.append([float(tokens[1]), float(tokens[2]), float(tokens[3])])
-            symbols.append(sym)
-        except ValueError:
-            continue
-    if not symbols:
-        raise ValueError(f"No `* xyz` coordinates found in file: {path.name}")
-    return StructureData(
-        symbols=symbols,
-        kinds=list(symbols),
-        positions=np.array(positions, dtype=float),
-        cell=None,
-        pbc=(False, False, False),
-        source_note=f"Imported: {path.name}",
-    )
-
-
 def read_atomic_structure_file(path: PathLike) -> StructureData:
-    """Read an atomic structure file (XYZ, PDB, GJF/COM, CIF, SDF/MOL, MOL2, POSCAR, XSF, ORCA, ASE formats)."""
+    """Read an atomic structure file (XYZ, PDB, GJF/COM, CIF, SDF/MOL, MOL2, POSCAR, XSF, ORCA, ASE)."""
     from ase.io import read as ase_read
 
     p = Path(path).resolve()
     ext = p.suffix.lower()
     name_upper = p.name.upper()
 
-    # 1. Sybyl MOL2 (not built into stock ASE)
     if ext == ".mol2":
-        return _parse_mol2_file(p)
+        return parse_mol2_file(p)
 
-    # 2. Gaussian GJF / COM (try ASE first, then robust fallback for freeze flags / atomic numbers / Tv)
     if ext in (".gjf", ".com"):
         try:
             atoms = ase_read(str(p), format="gaussian-in")
@@ -383,9 +147,8 @@ def read_atomic_structure_file(path: PathLike) -> StructureData:
                 return StructureData.from_ase_atoms(atoms, source_note=f"Imported: {p.name}")
         except Exception:
             pass
-        return _parse_gaussian_gjf_file(p)
+        return parse_gaussian_gjf_file(p)
 
-    # 4. VASP POSCAR/CONTCAR by filename or extension hint
     fmt_hint = _ASE_EXT_FORMAT_HINTS.get(ext)
     if fmt_hint is None and (name_upper.startswith("POSCAR") or name_upper.startswith("CONTCAR")):
         fmt_hint = "vasp"
@@ -410,8 +173,7 @@ def read_atomic_structure_file(path: PathLike) -> StructureData:
             struct.pbc = (False, False, False)
         return struct
 
-    # 5. Last-resort text fallbacks (ORCA `* xyz` or Gaussian Cartesian)
-    for fallback in (_parse_orca_input_file, _parse_gaussian_gjf_file):
+    for fallback in (parse_orca_input_file, parse_gaussian_gjf_file):
         try:
             return fallback(p)
         except Exception:

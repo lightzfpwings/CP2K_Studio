@@ -11,10 +11,8 @@ from cp2k_studio.core.structure import (
     apply_structure_to_document,
 )
 from .catalog import _TEMPLATE_BY_ID
-from .conflicts import (
-    merge_predefined_document_preserving_system,
-    sanitize_cp2k_template_conflicts,
-)
+from .conflicts import sanitize_cp2k_template_conflicts
+from .merger import merge_predefined_document_preserving_system
 from .dft_blocks import _DEFAULT_DIMER_SUBSYS, _DEFAULT_WATER_SUBSYS, _detect_bsse_fragments, _dft_block
 from .persistence import apply_precision_to_document, load_user_template_overrides
 
