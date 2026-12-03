@@ -43,9 +43,6 @@ analysis = [
     "matplotlib>=3.8.0",
 ]
 
-[project.scripts]
-cp2ktool = "cp2k_studio.tools.cli:main"
-
 [project.gui-scripts]
 cp2k-studio = "cp2k_studio.app:main"
 
@@ -57,7 +54,6 @@ cp2k_studio = [
     "resources/templates/*.inp",
     "resources/icons/*.svg",
     "resources/icons/*.ico",
-    "tools/defaults/*.ini",
 ]
 
 [tool.pytest.ini_options]

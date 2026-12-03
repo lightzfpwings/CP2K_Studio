@@ -35,7 +35,7 @@ def test_examples_structures_import_cleanly() -> None:
 
 
 def test_examples_cp2k_inputs_parse_with_zero_errors() -> None:
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     for fname, expected_atoms in (
         ("08_water_geo_opt.inp", 3),
         ("09_silicon_cell_opt.inp", 8),

@@ -3,7 +3,7 @@
 
 Produces a self-contained, slimmed desktop bundle:
 - Keeps all bundled icons, startup template, external language packs (`zh_CN.json`),
-  color_packs folder, and `cp2k_tools` built-in `presets.ini`.
+  and the `color_packs` folder.
 - Aggressively prunes unused Qt6 heavy modules (WebEngine, QML, Quick, Multimedia, 3D,
   Charts, Designer, Sql, Pdf, etc.) and unused VTK rendering/IO/MPI libraries while
   retaining VTK's core volumetric algorithms (`vtkImageResize`, `vtkFlyingEdges3D`,
@@ -38,7 +38,6 @@ else:
 datas = [
     (str(ICONS_DIR), "cp2k_studio/resources/icons"),
     (str(TEMPLATES_DIR), "cp2k_studio/resources/templates"),
-    (str(SRC_DIR / "cp2k_studio" / "tools" / "defaults"), "cp2k_studio/tools/defaults"),
     (str(ROOT / "language_packs"), "language_packs"),
     (str(ROOT / "color_packs"), "color_packs"),
 ]
@@ -47,7 +46,6 @@ datas = [
 hiddenimports = [
     "cp2k_studio",
     "cp2k_studio.app",
-    "cp2k_studio.tools",
     "PySide6.QtCore",
     "PySide6.QtGui",
     "PySide6.QtWidgets",

@@ -385,10 +385,10 @@ def import_structure_file(path: PathLike) -> StructureData:
 
     # 1. CP2K input files (.inp / .inc / .restart)
     if is_cp2k_input_file(p):
-        from cp2k_studio.tools import CP2KPlugin
+        from cp2k_studio.core.inp import parse_text
 
         raw = p.read_text(encoding="utf-8-sig", errors="replace")
-        doc = CP2KPlugin(no_default_discovery=True).parse(text=raw, path=p)
+        doc = parse_text(raw, file_path=str(p))
         struct = extract_structure_from_document(doc, base_dir=p.parent)
         if struct.natoms == 0 and not struct.has_cell:
             raise ValueError(f"No atomic structure found in CP2K input file: {p.name}")

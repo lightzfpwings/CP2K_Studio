@@ -5,8 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from cp2k_studio.tools import Document, KeyValueNode, SectionNode, delete_param, format_document
-from cp2k_studio.tools.patcher import _parse_path_segments, _resolve_sections
+from cp2k_studio.core.inp import (
+    Document,
+    KeyValueNode,
+    SectionNode,
+    _parse_path_segments,
+    _resolve_sections,
+    delete_param,
+    format_document,
+)
 
 from cp2k_studio.core.commands import CommandStack, EditCommand
 from cp2k_studio.core.controller_ops import _ControllerOperationsMixin
@@ -330,8 +337,6 @@ class DocumentController(_ControllerOperationsMixin):
         source: SyncSource = SyncSource.FORM,
         prune_empty_sections: bool = False,
     ) -> bool:
-        from cp2k_studio.tools import delete_param
-
         doc = self.engine.parse(self.state.text, file_path=self.state.file_path)
         deleted_any = False
         if "." in path_expr and not path_expr.upper().endswith(".@PARAM"):

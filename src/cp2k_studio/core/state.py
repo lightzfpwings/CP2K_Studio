@@ -7,7 +7,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from cp2k_studio.tools import DetectionResult, Diagnostic, Document
+from cp2k_studio.core.inp import DetectionResult, Diagnostic, Document
 
 from cp2k_studio.core.structure_bridge import StructureData
 

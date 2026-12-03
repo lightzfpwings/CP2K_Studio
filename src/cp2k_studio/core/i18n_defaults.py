@@ -182,8 +182,8 @@ DEFAULT_STRINGS: Dict[str, str] = {
         "visualization, visual calculation setup, and lossless input generation.</p>"
         '<p>Built with <span style="font-weight: 600;">PySide6</span>, '
         '<span style="font-weight: 600;">ASE</span>, '
-        '<span style="font-weight: 600;">OpenGL / Qt</span>, and the zero-dependency '
-        '<span style="font-weight: 600;">cp2k-tools</span> engine.</p>'
+        '<span style="font-weight: 600;">OpenGL / Qt</span>, and a native lossless '
+        '<span style="font-weight: 600;">CP2K AST</span> engine.</p>'
     ),
     # Structure Panel
     "structure.import_btn": "Import...",

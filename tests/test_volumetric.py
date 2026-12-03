@@ -217,7 +217,7 @@ def test_gui_open_molden_and_cube_renders_isosurface_and_exports(qtbot, tmp_path
     mld.write_text(SAMPLE_H2O_MOLDEN, encoding="utf-8")
     cube = _write_synthetic_cube(tmp_path / "homo.cube", signed=True, multi_mo=False)
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(ctrl)
     qtbot.addWidget(win)
     win.resize(1280, 820)

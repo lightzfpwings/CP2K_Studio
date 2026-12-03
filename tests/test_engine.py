@@ -1,4 +1,4 @@
-"""Unit tests for CP2KEngine lossless adapter over cp2k_tools."""
+"""Unit tests for CP2KEngine lossless facade over cp2k_studio.core.inp."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def test_section_path_helpers() -> None:
 
 
 def test_engine_preserves_comments_directives_and_coord_alignment() -> None:
-    engine = CP2KEngine(no_default_discovery=True)
+    engine = CP2KEngine()
     new_text, changes = engine.set_parameter(SAMPLE_INP, "FORCE_EVAL.DFT.MGRID.CUTOFF", "600")
     assert len(changes) == 1
     assert "CUTOFF 600" in new_text
@@ -67,7 +67,7 @@ def test_engine_preserves_comments_directives_and_coord_alignment() -> None:
 
 
 def test_engine_inspect_validate_and_expand() -> None:
-    engine = CP2KEngine(no_default_discovery=True)
+    engine = CP2KEngine()
     val = engine.validate(SAMPLE_INP)
     assert val.detection.task == "geo_opt"
     assert val.detection.solver == "ot"
@@ -78,10 +78,16 @@ def test_engine_inspect_validate_and_expand() -> None:
     assert "@SET" not in expanded.expanded_text
 
 
-def test_engine_presets_preview_produces_diff() -> None:
+def test_engine_ast_dict_format_delete_and_diff() -> None:
     engine = CP2KEngine()
-    profiles = engine.list_profiles()
-    assert isinstance(profiles, list)
-    res = engine.preview_presets(SAMPLE_INP, preserve_comments=True)
-    assert res.detection.task == "geo_opt"
-    assert "# Header comment must stay intact" in res.rendered_text
+    doc = engine.parse(SAMPLE_INP)
+    ast_dict = engine.to_ast_dict(doc)
+    assert [c["name"] for c in ast_dict["children"] if c["type"] == "section"] == ["GLOBAL", "FORCE_EVAL"]
+
+    deleted_text, changes = engine.delete_parameter(SAMPLE_INP, "FORCE_EVAL.DFT.MGRID.REL_CUTOFF")
+    assert len(changes) == 1
+    assert "REL_CUTOFF" not in deleted_text
+    assert "# Header comment must stay intact" in deleted_text
+
+    diff = engine.unified_diff(SAMPLE_INP, deleted_text, label="sample.inp")
+    assert "-      REL_CUTOFF 50" in diff

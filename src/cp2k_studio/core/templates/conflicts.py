@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from typing import List, Optional
 
-from cp2k_studio.tools import Document, KeyValueNode, SectionNode, delete_param, set_param
+from cp2k_studio.core.inp import Document, KeyValueNode, SectionNode, delete_param, set_param
 from cp2k_studio.core.structure_bridge import apply_fixed_atoms_to_document, apply_structure_to_document
 
 from .catalog import (

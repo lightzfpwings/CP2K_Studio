@@ -125,7 +125,7 @@ def test_main_window_hot_switches_external_color_pack_and_cli_flags(qtbot, tmp_p
     )
     set_color_pack_manager(mgr)
     try:
-        ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+        ctrl = DocumentController(CP2KEngine())
         win = MainWindow(
             controller=ctrl,
             initial_theme="light",

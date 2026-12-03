@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from cp2k_studio.tools.validator import CP2KXmlSchema, validate_text
+from cp2k_studio.core.inp import CP2KXmlSchema, validate_text
 
 
-class TestValidator(unittest.TestCase):
+class TestInpValidator(unittest.TestCase):
     def test_ot_incompatibilities_and_missing_kind(self) -> None:
         src = (
             "&GLOBAL\n"
@@ -156,14 +156,7 @@ class TestValidator(unittest.TestCase):
         diags2, _, _ = validate_text(matching_xy)
         self.assertNotIn("SEM013", {d.code for d in diags2})
 
-    def test_vib_nproc_rep_large_system_warning_and_config_profiles_prop(self) -> None:
-        from cp2k_studio.tools import load_presets
-
-        cfg = load_presets(no_default_discovery=True)
-        self.assertEqual(cfg.profiles, cfg.list_profiles())
-        self.assertEqual(cfg.tasks, cfg.list_tasks())
-        self.assertEqual(cfg.solvers, cfg.list_solvers())
-
+    def test_vib_nproc_rep_large_system_warning(self) -> None:
         coords = "\n".join(f"      C  {i * 0.2:.2f} 0.0 0.0" for i in range(64))
         src_bad = (
             "&GLOBAL\n  RUN_TYPE VIBRATIONAL_ANALYSIS\n&END GLOBAL\n"

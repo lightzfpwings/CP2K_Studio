@@ -20,7 +20,7 @@ def _run_smoke_test() -> int:
     """Verify frozen bundle imports, bundled assets, VTK volumetric stack, and offscreen MainWindow."""
     from PySide6.QtWidgets import QApplication
     import ase.io  # noqa: F401
-    import cp2k_studio.tools  # noqa: F401
+    import cp2k_studio.core.inp  # noqa: F401
     from vtkmodules.vtkFiltersCore import vtkFlyingEdges3D, vtkWindowedSincPolyDataFilter  # noqa: F401
     from vtkmodules.vtkImagingCore import vtkImageResize  # noqa: F401
 

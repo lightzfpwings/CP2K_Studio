@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set
 
 import numpy as np
-from cp2k_studio.tools import Document, KeyValueNode, SectionNode
+from cp2k_studio.core.inp import Document, KeyValueNode, SectionNode
 
 from .models import (
     PathLike,

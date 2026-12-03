@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from cp2k_studio.tools.preprocessor import preprocess_file, preprocess_text
+from cp2k_studio.core.inp import preprocess_file, preprocess_text
 
 
-class TestPreprocessor(unittest.TestCase):
+class TestInpPreprocessor(unittest.TestCase):
     def test_set_and_recursive_variable_expansion_with_defaults(self) -> None:
         src = (
             "@set BASE 500\n"

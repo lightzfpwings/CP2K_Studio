@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from cp2k_studio.tools import SectionNode
+from cp2k_studio.core.inp import SectionNode
 from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (

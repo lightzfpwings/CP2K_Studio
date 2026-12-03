@@ -1,9 +1,9 @@
-"""AST node definitions and source location metadata for CP2K input files."""
+"""AST node definitions, serialization, and structured analysis models for CP2K inputs."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 
 @dataclass
@@ -166,3 +166,131 @@ class Document:
 
         _visit(self.children, prefix)
         return out
+
+
+@dataclass
+class DetectionResult:
+    """Detected CP2K calculation metadata."""
+
+    run_type: str  # Raw GLOBAL.RUN_TYPE (e.g. CELL_OPT, ENERGY, GEO_OPT)
+    task: str  # Canonical task key: energy | energy_force | geo_opt | cell_opt | ts | vib | md | band | other
+    solver: str  # Canonical solver key: ot | diis | unknown
+    project: Optional[str] = None
+    has_kpoints: bool = False
+    has_smear: bool = False
+    has_molden: bool = False
+    has_tddft: bool = False
+
+
+@dataclass
+class AppliedChange:
+    """Audit record for one applied AST parameter modification."""
+
+    action: str  # "updated" | "inserted" | "deleted" | "param_updated"
+    path: str
+    old_value: Optional[str]
+    new_value: Optional[str]
+    source: str = ""
+
+
+class _DiagnosticResultMixin:
+    diagnostics: List[Diagnostic]
+
+    @property
+    def error_count(self) -> int:
+        return sum(1 for d in self.diagnostics if d.severity == "error")
+
+    @property
+    def warning_count(self) -> int:
+        return sum(1 for d in self.diagnostics if d.severity == "warning")
+
+    @property
+    def ok(self) -> bool:
+        return self.error_count == 0
+
+
+@dataclass
+class InspectResult(_DiagnosticResultMixin):
+    """Structured metadata detected from a CP2K input."""
+
+    file_path: Optional[str]
+    detection: DetectionResult
+    variables: Dict[str, str] = field(default_factory=dict)
+    included_files: List[str] = field(default_factory=list)
+    diagnostics: List[Diagnostic] = field(default_factory=list)
+
+
+@dataclass
+class ValidateResult(_DiagnosticResultMixin):
+    """Structured validation report for a CP2K input."""
+
+    file_path: Optional[str]
+    detection: DetectionResult
+    diagnostics: List[Diagnostic] = field(default_factory=list)
+    variables: Dict[str, str] = field(default_factory=dict)
+    included_files: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ExpandResult(_DiagnosticResultMixin):
+    """Structured result of expanding @SET / @INCLUDE / @IF directives."""
+
+    file_path: Optional[str]
+    expanded_text: str
+    variables: Dict[str, str] = field(default_factory=dict)
+    included_files: List[str] = field(default_factory=list)
+    diagnostics: List[Diagnostic] = field(default_factory=list)
+
+
+def _diagnostic_to_dict(diag: Diagnostic) -> Dict[str, Any]:
+    return {
+        "severity": diag.severity,
+        "code": diag.code,
+        "message": diag.message,
+        "file_path": diag.file_path,
+        "line": diag.line,
+        "formatted": diag.format(),
+    }
+
+
+def _node_to_dict(node: ASTNode) -> Dict[str, Any]:
+    if isinstance(node, SectionNode):
+        return {
+            "type": "section",
+            "name": node.canonical_name,
+            "param": node.param,
+            "line": node.line,
+            "end_line": node.end_line,
+            "preserved": node.preserved,
+            "children": [_node_to_dict(c) for c in node.children if not isinstance(c, BlankLineNode)],
+        }
+    if isinstance(node, KeyValueNode):
+        return {
+            "type": "keyword",
+            "key": node.canonical_key,
+            "raw_key": node.raw_key or node.key,
+            "value": node.value,
+            "comment": node.comment,
+            "line": node.line,
+            "end_line": node.end_line,
+        }
+    if isinstance(node, DirectiveNode):
+        return {
+            "type": "directive",
+            "directive": node.directive,
+            "raw_text": node.raw_text,
+            "comment": node.comment,
+            "line": node.line,
+        }
+    if isinstance(node, CommentNode):
+        return {"type": "comment", "text": node.text, "line": node.line}
+    return {"type": "blank", "line": getattr(node, "line", 0)}
+
+
+def document_to_dict(doc: Document) -> Dict[str, Any]:
+    """Serialize a parsed CP2K AST Document into a GUI-friendly tree dictionary."""
+    return {
+        "file_path": doc.file_path,
+        "diagnostics": [_diagnostic_to_dict(d) for d in doc.diagnostics],
+        "children": [_node_to_dict(c) for c in doc.children if not isinstance(c, BlankLineNode)],
+    }

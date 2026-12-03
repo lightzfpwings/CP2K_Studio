@@ -1,4 +1,4 @@
-"""Thin adapter isolating CP2K Studio from direct cp2k_studio.tools internals."""
+"""Core CP2K input engine facade over `cp2k_studio.core.inp`."""
 
 from __future__ import annotations
 
@@ -6,21 +6,26 @@ import difflib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from cp2k_studio.tools import (
+from cp2k_studio.core.inp import (
     AppliedChange,
-    ApplyResult,
-    CP2KPlugin,
+    CP2KXmlSchema,
+    DEFAULT_PRESERVE_SECTIONS,
     Document,
     ExpandResult,
     FormatOptions,
     InspectResult,
-    PatchRule,
+    PreprocessResult,
     ValidateResult,
     delete_param,
+    detect_calculation,
     document_to_dict,
     format_document,
     get_param,
+    parse_source_lines,
+    parse_text,
+    preprocess_text,
     set_param,
+    validate_document,
 )
 
 PathLike = Union[str, Path]
@@ -40,37 +45,40 @@ def build_section_path(segments: Sequence[Tuple[str, Optional[str]]]) -> str:
 
 
 class CP2KEngine:
-    """Lossless GUI-friendly facade around `cp2k_tools.CP2KPlugin`.
+    """Lossless GUI-friendly facade over `cp2k_studio.core.inp`.
 
-    Unlike CLI batch workflows (which often strip comments for compact output),
-    CP2K Studio preserves comments, blank lines, `@SET/@INCLUDE/@IF` directives,
+    Preserves comments (when requested), blank lines, `@SET/@INCLUDE/@IF` directives,
     and `&CELL/&COORD/&VELOCITY` column alignment by default.
     """
 
-    def __init__(
-        self,
-        config_path: Optional[PathLike] = None,
-        *,
-        no_default_discovery: bool = False,
-        schema_path: Optional[PathLike] = None,
-    ) -> None:
-        self.plugin = CP2KPlugin(
-            config_path=config_path,
-            no_default_discovery=no_default_discovery,
-            schema_path=schema_path,
+    def __init__(self, *, schema_path: Optional[PathLike] = None) -> None:
+        self.schema: Optional[CP2KXmlSchema] = (
+            CP2KXmlSchema.from_file(Path(schema_path)) if schema_path is not None else None
         )
 
-    def gui_format_options(self, *, preserve_comments: bool = True) -> FormatOptions:
+    @staticmethod
+    def gui_format_options(*, preserve_comments: bool = True) -> FormatOptions:
         """Build FormatOptions tailored for interactive GUI round-trips."""
-        base = self.plugin.config.format_options
         return FormatOptions(
             strip_comments=not preserve_comments,
             strip_blank_lines=False,
-            indent_size=base.indent_size,
-            preserve_sections=set(base.preserve_sections),
+            indent_size=2,
+            preserve_sections=set(DEFAULT_PRESERVE_SECTIONS),
             line_ending="lf",
-            explicit_end_names=base.explicit_end_names,
+            explicit_end_names=True,
         )
+
+    @staticmethod
+    def _preprocess(
+        text: str,
+        *,
+        file_path: Optional[PathLike] = None,
+    ) -> Tuple[Optional[str], PreprocessResult]:
+        clean = text.lstrip("\ufeff")
+        resolved = str(Path(file_path).resolve()) if file_path is not None else None
+        base_dir = Path(file_path).resolve().parent if file_path is not None else None
+        pp = preprocess_text(clean, file_path=resolved, base_dir=base_dir)
+        return resolved, pp
 
     def strip_comments(self, text: str, *, file_path: Optional[PathLike] = None) -> str:
         """Remove all `#`/`!` comments (including generator banners) while preserving alignment."""
@@ -107,36 +115,38 @@ class CP2KEngine:
         return (joined + "\n") if joined else ""
 
     def load_schema(self, schema_path: Optional[PathLike]) -> bool:
-        res = self.plugin.load_schema(schema_path)
-        return res is not None
-
-    def reload_config(self, config_path: Optional[PathLike] = None) -> Dict[str, Any]:
-        self.plugin.reload_config(config_path)
-        return self.plugin.config_summary()
-
-    def list_profiles(self) -> List[str]:
-        return self.plugin.list_profiles()
-
-    def list_tasks(self) -> List[str]:
-        return self.plugin.list_tasks()
-
-    def list_solvers(self) -> List[str]:
-        return self.plugin.list_solvers()
-
-    def config_summary(self) -> Dict[str, Any]:
-        return self.plugin.config_summary()
+        self.schema = CP2KXmlSchema.from_file(Path(schema_path)) if schema_path is not None else None
+        return self.schema is not None
 
     def parse(self, text: str, *, file_path: Optional[PathLike] = None) -> Document:
-        return self.plugin.parse(text=text, path=file_path)
+        resolved = str(Path(file_path).resolve()) if file_path is not None else "<memory>"
+        return parse_text(text.lstrip("\ufeff"), file_path=resolved, preserve_sections=DEFAULT_PRESERVE_SECTIONS)
 
     def to_ast_dict(self, doc: Document) -> Dict[str, Any]:
         return document_to_dict(doc)
 
     def inspect(self, text: str, *, file_path: Optional[PathLike] = None) -> InspectResult:
-        return self.plugin.inspect(text=text, path=file_path)
+        resolved, pp = self._preprocess(text, file_path=file_path)
+        doc = parse_source_lines(pp.lines, file_path=resolved or "<memory>")
+        return InspectResult(
+            file_path=resolved,
+            detection=detect_calculation(doc),
+            variables=dict(pp.variables),
+            included_files=list(pp.included_files),
+            diagnostics=list(pp.diagnostics) + list(doc.diagnostics),
+        )
 
     def validate(self, text: str, *, file_path: Optional[PathLike] = None) -> ValidateResult:
-        return self.plugin.validate(text=text, path=file_path)
+        resolved, pp = self._preprocess(text, file_path=file_path)
+        doc = parse_source_lines(pp.lines, file_path=resolved or "<memory>")
+        diags = list(pp.diagnostics) + validate_document(doc, schema=self.schema)
+        return ValidateResult(
+            file_path=resolved,
+            detection=detect_calculation(doc),
+            diagnostics=diags,
+            variables=dict(pp.variables),
+            included_files=list(pp.included_files),
+        )
 
     def get_parameter(self, doc: Document, path_expr: str) -> Optional[str]:
         return get_param(doc, path_expr)
@@ -183,7 +193,9 @@ class CP2KEngine:
         preserve_comments: bool = True,
     ) -> str:
         opts = self.gui_format_options(preserve_comments=preserve_comments)
-        return self.plugin.format(text=text, path=file_path, format_options=opts)
+        resolved = str(Path(file_path).resolve()) if file_path is not None else "<memory>"
+        doc = parse_text(text.lstrip("\ufeff"), file_path=resolved, preserve_sections=opts.preserve_sections)
+        return format_document(doc, opts)
 
     def expand_text(
         self,
@@ -193,34 +205,25 @@ class CP2KEngine:
         raw: bool = False,
         preserve_comments: bool = True,
     ) -> ExpandResult:
-        opts = self.gui_format_options(preserve_comments=preserve_comments)
-        return self.plugin.expand(text=text, path=file_path, format_options=opts, raw=raw)
-
-    def preview_presets(
-        self,
-        text: str,
-        *,
-        file_path: Optional[PathLike] = None,
-        solver: Optional[str] = None,
-        task: Optional[str] = None,
-        profiles: Optional[Sequence[str]] = None,
-        overrides: Optional[Sequence[Union[str, PatchRule]]] = None,
-        use_base: bool = True,
-        expand: bool = False,
-        preserve_comments: bool = True,
-    ) -> ApplyResult:
-        opts = self.gui_format_options(preserve_comments=preserve_comments)
-        return self.plugin.apply(
-            text=text,
-            path=file_path,
-            solver=solver,
-            task=task,
-            profiles=profiles,
-            overrides=overrides,
-            use_base=use_base,
-            expand=expand,
-            check=True,
-            format_options=opts,
+        resolved, pp = self._preprocess(text, file_path=file_path)
+        diags = list(pp.diagnostics)
+        if raw:
+            expanded = pp.text
+        else:
+            opts = self.gui_format_options(preserve_comments=preserve_comments)
+            doc = parse_source_lines(
+                pp.lines,
+                file_path=resolved or "<memory>",
+                preserve_sections=opts.preserve_sections,
+            )
+            diags.extend(doc.diagnostics)
+            expanded = format_document(doc, opts)
+        return ExpandResult(
+            file_path=resolved,
+            expanded_text=expanded,
+            variables=dict(pp.variables),
+            included_files=list(pp.included_files),
+            diagnostics=diags,
         )
 
     @staticmethod

@@ -2,7 +2,7 @@
 
 A modern, cross-platform, **Structure-First** graphical desktop workbench for **CP2K** input preparation, hardware-accelerated 3D molecular/crystal & volumetric orbital visualization, and lossless `.inp` generation.
 
-Built with **PySide6 (Qt 6)**, **OpenGL 3.3+**, **VTK**, **ASE**, **NumPy**, and the zero-dependency **cp2k-tools** AST engine.
+Built with **PySide6 (Qt 6)**, **OpenGL 3.3+**, **VTK**, **ASE**, **NumPy**, and a built-in lossless **CP2K AST** engine (`cp2k_studio.core.inp`).
 
 ---
 
@@ -45,7 +45,7 @@ Pre-built, completely self-contained native desktop executables (with a curated 
 conda create -n cp2k_studio python=3.11 -y
 conda activate cp2k_studio
 
-# 2. Install CP2K Studio (includes built-in zero-dependency cp2k_studio.tools & `cp2ktool` CLI)
+# 2. Install CP2K Studio
 pip install -e ".[dev]"
 ```
 
@@ -83,7 +83,7 @@ cp2k-studio --theme dark
 pytest -v
 ```
 
-All 84 unit and headless PySide6 GUI integration tests run cleanly in offscreen mode (`QT_QPA_PLATFORM=offscreen`).
+All unit and headless PySide6 GUI integration tests run cleanly in offscreen mode (`QT_QPA_PLATFORM=offscreen`).
 
 ---
 
@@ -92,15 +92,19 @@ All 84 unit and headless PySide6 GUI integration tests run cleanly in offscreen 
 ```text
 CP2K_Studio/
 ├── src/cp2k_studio/
-│   ├── tools/              # Built-in zero-dependency CP2K AST, preprocessor, validator, presets & `cp2ktool` CLI
-│   ├── core/               # Pure-Python controller, templates, CP2K schema, structure & volumetric engine
+│   ├── core/               # Pure-Python engine, controller, templates, CP2K schema, structure & volumetric
+│   │   ├── inp/            # Pure-stdlib CP2K AST parser, preprocessor, lossless editor & CP2K 2026 validator
+│   │   ├── structure/      # Structure parsing, PBC topology & CP2K &CELL/&COORD/&KIND sync
+│   │   ├── templates/      # Multiwfn-style predefined modes, precision tiers & conflict shield
+│   │   ├── schema_specs/   # Curated CP2K parameter specifications
+│   │   └── volumetric/     # Native MOLDEN orbital evaluator & CUBE isosurface extractor
 │   ├── widgets/            # PySide6 UI panels, Predefined dialog, Schema Browser, themes
-│   │   └── viewport/       # Hardware OpenGL / CPU raster 3D structure & isosurface renderer
+│   │   └── viewport/       # Hardware OpenGL GLSL / CPU raster 3D structure & isosurface renderer
 │   └── resources/          # Bundled SVG/ICO icons and startup template
 ├── language_packs/         # External i18n language packs (e.g. zh_CN.json)
 ├── color_packs/            # External atom color pack documentation & drop-in folder
 ├── docs/                   # Roadmap and design documentation
-└── tests/                  # Automated unit, zero-dep tools tests (`tests/tools/`), and GUI smoke tests
+└── tests/                  # Automated unit and headless PySide6 GUI integration tests
 ```
 
 ---

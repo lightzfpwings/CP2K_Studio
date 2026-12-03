@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import List, Optional, Sequence, Tuple
 
-from cp2k_studio.tools import ApplyResult, Document, ExpandResult, PatchRule, delete_param, format_document, set_param
+from cp2k_studio.core.inp import Document, ExpandResult, delete_param, format_document, set_param
 from cp2k_studio.core.cp2k_abbreviations import keyword_aliases_for
 from cp2k_studio.core.engine import PathLike
 from cp2k_studio.core.state import ChangeEvent, SyncSource
@@ -92,66 +92,6 @@ class _ControllerOperationsMixin:
             source=source,
             description=description,
         )
-
-    def preview_presets(
-        self,
-        *,
-        solver: Optional[str] = None,
-        task: Optional[str] = None,
-        profiles: Optional[Sequence[str]] = None,
-        overrides: Optional[Sequence[Union[str, PatchRule]]] = None,
-        use_base: bool = True,
-        expand: bool = False,
-        preserve_comments: Optional[bool] = None,
-    ) -> ApplyResult:
-        keep_comments = self.preserve_comments if preserve_comments is None else preserve_comments
-        return self.engine.preview_presets(
-            self.state.text,
-            file_path=self.state.file_path,
-            solver=solver,
-            task=task,
-            profiles=profiles,
-            overrides=overrides,
-            use_base=use_base,
-            expand=expand,
-            preserve_comments=keep_comments,
-        )
-
-    def apply_presets(
-        self,
-        *,
-        solver: Optional[str] = None,
-        task: Optional[str] = None,
-        profiles: Optional[Sequence[str]] = None,
-        overrides: Optional[Sequence[Union[str, PatchRule]]] = None,
-        use_base: bool = True,
-        expand: bool = False,
-        preserve_comments: Optional[bool] = None,
-    ) -> ApplyResult:
-        result = self.preview_presets(
-            solver=solver,
-            task=task,
-            profiles=profiles,
-            overrides=overrides,
-            use_base=use_base,
-            expand=expand,
-            preserve_comments=preserve_comments,
-        )
-        label_parts = []
-        if profiles:
-            label_parts.append(",".join(profiles))
-        if task:
-            label_parts.append(f"task={task}")
-        if solver:
-            label_parts.append(f"solver={solver}")
-        desc = f"Apply Presets ({'; '.join(label_parts)})" if label_parts else "Apply Presets"
-        self._apply_new_text(
-            result.rendered_text,
-            source=SyncSource.PRESET,
-            description=desc,
-            modified_paths=tuple(c.path for c in result.changes),
-        )
-        return result
 
     def preview_format(self, *, preserve_comments: Optional[bool] = None) -> Tuple[str, str]:
         keep_comments = self.preserve_comments if preserve_comments is None else preserve_comments
@@ -347,8 +287,6 @@ class _ControllerOperationsMixin:
         source: SyncSource = SyncSource.FORM,
     ) -> bool:
         """Atomically set/delete multiple parameters in a single undoable transaction."""
-        from cp2k_studio.tools import delete_param, set_param
-
         doc = self.engine.parse(self.state.text, file_path=self.state.file_path)
         modified: List[str] = []
         for path_expr in delete_paths:

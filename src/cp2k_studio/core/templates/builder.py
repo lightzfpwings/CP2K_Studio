@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from cp2k_studio.tools import CP2KPlugin, Document, SectionNode, format_document, set_param
+from cp2k_studio.core.inp import Document, SectionNode, format_document, parse_text, set_param
 from cp2k_studio.core.structure_bridge import (
     StructureData,
     apply_fixed_atoms_to_document,
@@ -347,8 +347,7 @@ def build_template_document_text(
         use_factory=use_factory,
     )
 
-    plugin = CP2KPlugin(no_default_discovery=True)
-    doc = plugin.parse(text=base_text)
+    doc = parse_text(base_text)
 
     # Apply Precision Preset overlay when specified (or when user saved precision overrides)
     if precision_id is not None:

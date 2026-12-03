@@ -154,7 +154,7 @@
     "dialog.install_color_failed": "色彩拓展包安装失败",
     "dialog.export_color_title": "导出原子色彩拓展包模板",
     "dialog.about_title": "关于 CP2K Studio",
-    "dialog.about_body": "<p>面向 CP2K 的结构优先桌面可视化工作台：哑光 3D 分子/晶体渲染、可视化计算设置与无损输入生成。</p><p>基于 <span style=\"font-weight: 600;\">PySide6</span>、<span style=\"font-weight: 600;\">ASE</span>、<span style=\"font-weight: 600;\">OpenGL / Qt</span> 与零依赖内核 <span style=\"font-weight: 600;\">cp2k-tools</span>。</p>",
+    "dialog.about_body": "<p>面向 CP2K 的结构优先桌面可视化工作台：哑光 3D 分子/晶体渲染、可视化计算设置与无损输入生成。</p><p>基于 <span style=\"font-weight: 600;\">PySide6</span>、<span style=\"font-weight: 600;\">ASE</span>、<span style=\"font-weight: 600;\">OpenGL / Qt</span> 与内置无损 <span style=\"font-weight: 600;\">CP2K AST</span> 引擎。</p>",
 
     "structure.import_btn": "导入结构...",
     "structure.import_tip": "导入 CIF / POSCAR / XYZ / EXTXYZ / PDB",

@@ -43,7 +43,7 @@ MINIMAL_INP = """# User comment
 
 
 def test_controller_ssot_param_edit_undo_redo() -> None:
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     events: List[ChangeEvent] = []
     ctrl.add_listener(events.append)
 
@@ -71,7 +71,7 @@ def test_controller_ssot_param_edit_undo_redo() -> None:
 
 
 def test_controller_delete_parameter_and_find_section() -> None:
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(MINIMAL_INP)
 
     kind_o = ctrl.find_section("FORCE_EVAL.SUBSYS.KIND[O]")
@@ -86,7 +86,7 @@ def test_controller_delete_parameter_and_find_section() -> None:
 
 
 def test_controller_typing_merge_and_loop_guard() -> None:
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(MINIMAL_INP)
 
     reentrant_calls = 0
@@ -113,7 +113,7 @@ def test_controller_open_save_roundtrip(tmp_path: Path) -> None:
     src = tmp_path / "water.inp"
     src.write_text(MINIMAL_INP, encoding="utf-8")
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.open_file(src)
     assert ctrl.state.file_path == src.resolve()
     assert not ctrl.state.is_dirty
@@ -128,7 +128,7 @@ def test_controller_open_save_roundtrip(tmp_path: Path) -> None:
 
 def test_controller_diagnostics_detect_missing_kind() -> None:
     broken = MINIMAL_INP.replace("O  5.000  5.000  5.000", "O  5.000  5.000  5.000\n      Fe 1.0 1.0 1.0")
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(broken)
     codes = {d.code for d in ctrl.state.diagnostics}
     assert "SEM007" in codes

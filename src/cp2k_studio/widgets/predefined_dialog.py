@@ -17,7 +17,7 @@ import copy
 from collections import Counter
 from typing import Callable, Dict, List, Optional, Tuple
 
-from cp2k_studio.tools import Document, KeyValueNode, SectionNode, format_document
+from cp2k_studio.core.inp import Document, KeyValueNode, SectionNode, format_document
 from PySide6.QtCore import QLocale, QSize, Qt
 from PySide6.QtGui import QDoubleValidator, QFont
 from PySide6.QtWidgets import (

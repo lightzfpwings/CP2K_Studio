@@ -1,13 +1,22 @@
-"""Tests for CP2K parser and formatter."""
+"""Unit tests for CP2K input parser, alignment-preserving formatter, and AST editor."""
 
 from __future__ import annotations
 
 import unittest
 
-from cp2k_studio.tools.parser import FormatOptions, format_document, parse_text
+from cp2k_studio.core.inp import (
+    FormatOptions,
+    delete_param,
+    detect_calculation,
+    document_to_dict,
+    format_document,
+    get_param,
+    parse_text,
+    set_param,
+)
 
 
-class TestParserFormatter(unittest.TestCase):
+class TestInpParserAndEditor(unittest.TestCase):
     def test_comments_quotes_bare_end_and_case_insensitivity(self) -> None:
         src = (
             "# Multiwfn header\r\n"
@@ -92,6 +101,50 @@ class TestParserFormatter(unittest.TestCase):
         codes = {d.code for d in doc.diagnostics}
         self.assertIn("SYN002", codes)
         self.assertIn("SYN003", codes)
+
+    def test_ast_dict_detection_and_param_get_set_delete(self) -> None:
+        src = (
+            "&GLOBAL\n"
+            "  PROJECT gui_demo\n"
+            "  RUN_TYPE CELL_OPT\n"
+            "&END GLOBAL\n"
+            "&FORCE_EVAL\n"
+            "  METHOD QS\n"
+            "  &SUBSYS\n"
+            "    &KIND C\n"
+            "      BASIS_SET DZVP-MOLOPT-SR-GTH-q4\n"
+            "    &END KIND\n"
+            "  &END SUBSYS\n"
+            "  &DFT\n"
+            "    &SCF\n"
+            "      MAX_SCF 25\n"
+            "      &OT\n"
+            "        MINIMIZER DIIS\n"
+            "      &END OT\n"
+            "    &END SCF\n"
+            "  &END DFT\n"
+            "&END FORCE_EVAL\n"
+        )
+        doc = parse_text(src)
+        det = detect_calculation(doc)
+        self.assertEqual(det.task, "cell_opt")
+        self.assertEqual(det.solver, "ot")
+        self.assertEqual(det.project, "gui_demo")
+
+        tree = document_to_dict(doc)
+        self.assertEqual([c["name"] for c in tree["children"] if c["type"] == "section"], ["GLOBAL", "FORCE_EVAL"])
+
+        self.assertEqual(get_param(doc, "FORCE_EVAL.SUBSYS.KIND[C].BASIS_SET"), "DZVP-MOLOPT-SR-GTH-q4")
+        changes = set_param(doc, "FORCE_EVAL.DFT.MGRID.CUTOFF", "600", create_missing=True)
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(get_param(doc, "FORCE_EVAL.DFT.MGRID.CUTOFF"), "600")
+
+        set_param(doc, "FORCE_EVAL.DFT.XC.XC_FUNCTIONAL.@PARAM", "PBE", create_missing=True)
+        self.assertEqual(get_param(doc, "FORCE_EVAL.DFT.XC.XC_FUNCTIONAL.@PARAM"), "PBE")
+
+        del_changes = delete_param(doc, "FORCE_EVAL.DFT.MGRID.CUTOFF")
+        self.assertEqual(len(del_changes), 1)
+        self.assertIsNone(get_param(doc, "FORCE_EVAL.DFT.MGRID.CUTOFF"))
 
 
 if __name__ == "__main__":

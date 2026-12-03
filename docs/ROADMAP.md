@@ -3,8 +3,8 @@
 ## 一、核心架构原则
 
 1. **零依赖输入内核与 GUI 分层解耦**
-   - 内置子包 `cp2k_studio.tools`（由原 `CP2K_Tools` 精简迁入）严格维持纯标准库、零第三方依赖（Python `>=3.8`），作为 `CP2K_Studio` 的核心内置模块专注 AST 解析、预处理器、格式化器、静态校验、Presets 规则引擎与 `cp2ktool` CLI。
-   - `CP2K_Studio`（Python `>=3.10`）通过 `cp2k_studio.core.engine.CP2KEngine` 单点适配 `cp2k_studio.tools.CP2KPlugin`，核心业务层 `cp2k_studio.core` 不依赖 Qt Widgets，可完全无头测试。
+   - 内置纯标准库子包 `cp2k_studio.core.inp` 专注 CP2K `.inp` 无损 AST 解析、预处理器（`@SET/@INCLUDE/@IF`）、格式化器、路径参数编辑器与 CP2K 2026 静态校验。
+   - `CP2K_Studio`（Python `>=3.10`）通过 `cp2k_studio.core.engine.CP2KEngine` 统一封装 `core.inp`，核心业务层 `cp2k_studio.core` 不依赖 Qt Widgets，可完全无头测试。
 2. **单一真相源（SSOT）+ 防循环同步**
    - 所有视图（代码编辑器、AST 树、参数表单、未来 3D 视口）通过 `DocumentController` 读写 `ProjectState`。
    - 每次变更携带 `SyncSource` 标签与可逆 `EditCommand`，接收方按来源定向刷新，避免信号死循环，并默认无损保留注释、`@SET/@INCLUDE/@IF` 及 `&CELL/&COORD` 对齐。

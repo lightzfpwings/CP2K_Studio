@@ -63,7 +63,7 @@ def test_parse_and_format_fixed_atoms_ranges() -> None:
 
 
 def test_extract_scaled_coords_abc_cell_and_fixed_atoms() -> None:
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(SCALED_INP)
     st = ctrl.state.structure
 
@@ -86,7 +86,7 @@ def test_import_export_structure_roundtrip_and_undo(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(SCALED_INP)
     imported = ctrl.import_structure(xyz)
 
@@ -111,7 +111,7 @@ def test_import_export_structure_roundtrip_and_undo(tmp_path: Path) -> None:
 
 
 def test_set_fixed_atoms_updates_cp2k_input() -> None:
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(SCALED_INP)
     ctrl.set_fixed_atoms([0], components="Z")
     assert ctrl.state.structure.fixed_indices == {0}
@@ -153,7 +153,7 @@ def test_extract_forcefield_charges_from_cp2k_input() -> None:
   &END SUBSYS
 &END FORCE_EVAL
 """
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(charged_inp)
     st = ctrl.state.structure
     assert len(st.charges) == 3

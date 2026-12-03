@@ -27,7 +27,7 @@ SECTION_END_RE = re.compile(r"^&END(?:\s+([A-Za-z_][A-Za-z0-9_]*))?(?:\s+(.*))?$
 
 @dataclass
 class FormatOptions:
-    """Formatting configuration loaded from [format] in presets.ini or CLI flags."""
+    """Formatting configuration for rendering CP2K AST documents."""
 
     strip_comments: bool = True
     strip_blank_lines: bool = True

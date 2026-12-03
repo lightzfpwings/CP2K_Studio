@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
-from cp2k_studio.tools import Document, delete_param, set_param
+from cp2k_studio.core.inp import Document, delete_param, set_param
 
 from .catalog import (
     DEFAULT_PRECISION_ID,

@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from .ast_nodes import Diagnostic, Document, KeyValueNode, SectionNode
+from .editor import _is_section_enabled, detect_calculation
 from .parser import parse_source_lines
-from .patcher import _is_section_enabled, detect_calculation
 from .preprocessor import PreprocessResult, preprocess_file, preprocess_text
 
 REMOVED_KEYWORDS_GLOBAL: Dict[str, str] = {

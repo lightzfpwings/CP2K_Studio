@@ -152,7 +152,7 @@ def test_preview_strips_multiwfn_and_all_comments(qtbot, tmp_path: Path) -> None
         "&END FORCE_EVAL\n",
         encoding="utf-8",
     )
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.open_file(src)
     win = MainWindow(
         controller=ctrl,
@@ -179,7 +179,7 @@ def test_double_click_dividers_reset_to_current_window_proportions(qtbot) -> Non
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -430,7 +430,7 @@ def test_gpu_vendor_classification_and_render_mode_switching(qtbot) -> None:
     assert not gdi.hardware_accelerated
 
     # 7. Runtime switching between auto / opengl / software in MainWindow preserves camera & state
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(controller=ctrl, initial_theme="light", restore_settings=False, confirm_on_close=False)
     qtbot.addWidget(win)
     win.show()
@@ -446,7 +446,7 @@ def test_gpu_vendor_classification_and_render_mode_switching(qtbot) -> None:
 def test_atom_table_single_click_toggle_and_fix_unfix_atoms(qtbot) -> None:
     from PySide6.QtCore import Qt
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(controller=ctrl, initial_theme="light", restore_settings=False, confirm_on_close=False)
     qtbot.addWidget(win)
     win.show()
@@ -609,7 +609,7 @@ def test_middle_button_no_pan_and_alt_single_molecule_transform(qtbot) -> None:
         "&END FORCE_EVAL\n"
     )
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(two_waters_inp)
     win = MainWindow(
         controller=ctrl,
@@ -769,7 +769,7 @@ def test_dock_header_double_click_cannot_float_or_overflow(qtbot) -> None:
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtWidgets import QApplication, QDockWidget
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -836,7 +836,7 @@ def test_cp2k_manual_aligned_options_and_schema_inspector(qtbot) -> None:
     assert "GTH-PBE-q6" in suggest_potentials("O", "PBE")
 
     # 2. Verify curated tabs use dropdowns (not free text) & show CP2K default tooltips
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -911,7 +911,7 @@ def test_wheel_does_not_mutate_combobox_or_spinbox_values(qtbot) -> None:
     from PySide6.QtGui import QWheelEvent
     from PySide6.QtWidgets import QApplication
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -962,7 +962,7 @@ def test_wheel_does_not_mutate_combobox_or_spinbox_values(qtbot) -> None:
 def test_window_resize_auto_resets_quarter_ratios_and_advanced_ast_half_height(qtbot) -> None:
     from PySide6.QtCore import Qt
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -1021,7 +1021,7 @@ def test_window_resize_auto_resets_quarter_ratios_and_advanced_ast_half_height(q
 def test_dock_proportion_smooth_transition_animation(qtbot) -> None:
     from PySide6.QtCore import Qt, QVariantAnimation
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -1102,7 +1102,7 @@ def test_export_structure_image_formats_scale_and_white_margin_expansion(qtbot, 
     assert g_res.margin_y == pytest.approx(150.0)
 
     # 2. End-to-end MainWindow + Viewport export across PNG, JPG, BMP, PDF
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -1293,7 +1293,7 @@ def test_open_or_import_any_file_and_non_periodic_cubic_cell_prompt(qtbot, monke
     from ase.io import write as ase_write
     from PySide6.QtWidgets import QMessageBox
 
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(
         controller=ctrl,
         initial_theme="light",
@@ -1436,7 +1436,7 @@ def test_cp2k_abbreviations_live_conversion_and_toggle(qtbot) -> None:
     assert apply_cp2k_abbreviations(abbr) == abbr
 
     # Live integration in MainWindow + CalculationOptionsPanel without duplicate alias keys
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True), preserve_comments=False)
+    ctrl = DocumentController(CP2KEngine(), preserve_comments=False)
     ctrl.new_document(raw)
     win = MainWindow(
         controller=ctrl,
@@ -1480,14 +1480,14 @@ def test_cp2k_abbreviations_live_conversion_and_toggle(qtbot) -> None:
 
 def test_predefined_multiwfn_templates_and_all_parameters_schema_browser(qtbot) -> None:
     from PySide6.QtWidgets import QComboBox, QDoubleSpinBox
-    from cp2k_studio.tools import CP2KPlugin
     from cp2k_studio.core import (
+        CP2KEngine,
         build_template_document_text,
         list_predefined_templates,
     )
 
     # 1. Every Multiwfn-inspired pre-defined template validates with 0 errors in CP2K
-    plugin = CP2KPlugin(no_default_discovery=True)
+    engine = CP2KEngine()
     templates = list_predefined_templates()
     ids = {t.template_id for t in templates}
     for required in ("energy", "geo_opt", "cell_opt", "ci_neb", "bsse", "md_nvt", "freq_vib", "pdos_multiwfn"):
@@ -1495,7 +1495,7 @@ def test_predefined_multiwfn_templates_and_all_parameters_schema_browser(qtbot) 
 
     for tpl in templates:
         text = build_template_document_text(tpl.template_id, preserve_structure=False)
-        res = plugin.validate(text=text)
+        res = engine.validate(text)
         assert res.error_count == 0, f"Template {tpl.template_id} failed validation: {res.diagnostics}"
 
     # 2. Applying templates inside MainWindow preserves active multi-molecule structure & auto-splits BSSE fragments
@@ -1513,7 +1513,7 @@ def test_predefined_multiwfn_templates_and_all_parameters_schema_browser(qtbot) 
         "    &END COORD\n"
         "  &END SUBSYS\n&END FORCE_EVAL\n"
     )
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     ctrl.new_document(two_waters)
     win = MainWindow(
         controller=ctrl,
@@ -1628,7 +1628,7 @@ def test_presets_bar_predefined_dialog_excludes_and_preserves_structure_basis_ce
     store_file = tmp_path / "predefined_templates.json"
     set_user_templates_path(store_file)
     try:
-        ctrl = DocumentController(CP2KEngine(no_default_discovery=True), use_abbreviations=True)
+        ctrl = DocumentController(CP2KEngine(), use_abbreviations=True)
         custom_inp = (
             "&GLOBAL\n"
             "  PROJECT custom_sys\n"
@@ -1922,7 +1922,7 @@ def test_gpu_vbo_packers_and_status_readout(qtbot) -> None:
     assert pack_wire_lines(pos, cols, i0[:0], i1[:0], 1.0).shape == (0, 7)
 
     # Status bar GPU label updates when toggling render mode
-    ctrl = DocumentController(CP2KEngine(no_default_discovery=True))
+    ctrl = DocumentController(CP2KEngine())
     win = MainWindow(controller=ctrl, initial_theme="light", restore_settings=False, confirm_on_close=False)
     qtbot.addWidget(win)
     win.show()
@@ -1933,24 +1933,25 @@ def test_gpu_vbo_packers_and_status_readout(qtbot) -> None:
 
 def test_cp2k2026_templates_2d_slab_poisson_and_revpbe_normalization() -> None:
     import numpy as np
+    from cp2k_studio.core.engine import CP2KEngine
+    from cp2k_studio.core.inp import format_document
     from cp2k_studio.core.structure_bridge import StructureData
     from cp2k_studio.core.templates import build_template_document_text
     from cp2k_studio.core.templates.conflicts import sanitize_cp2k_template_conflicts
-    from cp2k_studio.tools import CP2KPlugin
 
-    plugin = CP2KPlugin(no_default_discovery=True)
+    engine = CP2KEngine()
 
     # 1. Factory cell_opt & freq_vib templates must pass CP2K 2026 validation with 0 errors & 0 warnings
     cell_opt_txt = build_template_document_text("cell_opt", precision_id="standard", use_factory=True)
     assert "TYPE DIRECT_CELL_OPT" not in cell_opt_txt
     assert "OPTIMIZER NONE" not in cell_opt_txt
-    vr_cell = plugin.validate(text=cell_opt_txt)
+    vr_cell = engine.validate(cell_opt_txt)
     assert vr_cell.error_count == 0 and vr_cell.warning_count == 0, [d.format() for d in vr_cell.diagnostics]
 
     freq_txt = build_template_document_text("freq_vib", precision_id="standard", use_factory=True)
     assert "NPROC_REP 4" in freq_txt
     assert "PROC_DIST_TYPE BLOCKED" in freq_txt
-    vr_freq = plugin.validate(text=freq_txt)
+    vr_freq = engine.validate(freq_txt)
     assert vr_freq.error_count == 0 and vr_freq.warning_count == 0, [d.format() for d in vr_freq.diagnostics]
 
     # 2. 2D slab (PERIODIC XY) preserves &POISSON PERIODIC XY / POISSON_SOLVER MT through conflict shield
@@ -1965,7 +1966,7 @@ def test_cp2k2026_templates_2d_slab_poisson_and_revpbe_normalization() -> None:
     )
     assert "PERIODIC XY" in slab_geo
     assert "POISSON_SOLVER MT" in slab_geo
-    vr_slab = plugin.validate(text=slab_geo)
+    vr_slab = engine.validate(slab_geo)
     assert vr_slab.error_count == 0 and vr_slab.warning_count == 0, [d.format() for d in vr_slab.diagnostics]
 
     # 3. Conflict shield auto-normalizes invalid '&XC_FUNCTIONAL revPBE' into nested &PBE/PARAMETRIZATION REVPBE
@@ -1979,16 +1980,15 @@ def test_cp2k2026_templates_2d_slab_poisson_and_revpbe_normalization() -> None:
         "      &END VDW_POTENTIAL\n    &END XC\n"
         "    &PRINT\n    &END PRINT\n  &END DFT\n&END FORCE_EVAL\n"
     )
-    doc = plugin.parse(text=legacy_revpbe)
+    doc = engine.parse(legacy_revpbe)
     sanitize_cp2k_template_conflicts(doc)
-    from cp2k_studio.tools import format_document
 
     fixed_txt = format_document(doc)
     assert "&XC_FUNCTIONAL revPBE" not in fixed_txt
     assert "PARAMETRIZATION REVPBE" in fixed_txt
     assert "REFERENCE_FUNCTIONAL revPBE" in fixed_txt
     assert "&PRINT" not in fixed_txt
-    vr_fixed = plugin.validate(text=fixed_txt)
+    vr_fixed = engine.validate(fixed_txt)
     assert vr_fixed.error_count == 0 and vr_fixed.warning_count == 0, [d.format() for d in vr_fixed.diagnostics]
 
 

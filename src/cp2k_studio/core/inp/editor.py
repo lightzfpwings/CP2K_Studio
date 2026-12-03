@@ -1,40 +1,13 @@
-"""Task/solver detection and path-accurate AST patcher for CP2K input documents."""
+"""Task/solver detection and path-accurate lossless AST parameter editor for CP2K inputs."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import List, Optional, Tuple, Union
 
-from .ast_nodes import Document, KeyValueNode, SectionNode
-from .config import PatchRule, PresetConfig
+from .ast_nodes import AppliedChange, DetectionResult, Document, KeyValueNode, SectionNode
 
 SEGMENT_RE = re.compile(r"^([A-Za-z_@][A-Za-z0-9_]*)(?:\[([^\]]+)\])?$")
-
-
-@dataclass
-class DetectionResult:
-    """Detected CP2K calculation metadata."""
-
-    run_type: str  # Raw GLOBAL.RUN_TYPE (e.g. CELL_OPT, ENERGY, GEO_OPT)
-    task: str  # Canonical preset task key: energy | energy_force | geo_opt | cell_opt | ts | vib | md | band | other
-    solver: str  # Canonical solver key: ot | diis | unknown
-    project: Optional[str] = None
-    has_kpoints: bool = False
-    has_smear: bool = False
-    has_molden: bool = False
-    has_tddft: bool = False
-
-
-@dataclass
-class AppliedChange:
-    """Audit record for one applied modification."""
-
-    action: str  # "updated" | "inserted" | "deleted" | "param_updated"
-    path: str
-    old_value: Optional[str]
-    new_value: Optional[str]
-    source: str = ""
 
 
 def _is_section_enabled(sec: Optional[SectionNode]) -> bool:
@@ -198,116 +171,6 @@ def _matches_section_selector(child: SectionNode, name: str, param: Optional[str
     )
 
 
-def apply_rule(doc: Document, rule: PatchRule) -> List[AppliedChange]:
-    """Apply a single PatchRule to a Document in place."""
-    segments = _parse_path_segments(rule.path)
-    changes: List[AppliedChange] = []
-
-    if rule.action == "delete":
-        if len(segments) == 1:
-            target_name, target_param = segments[0]
-            kept = []
-            for child in doc.children:
-                if isinstance(child, SectionNode) and _matches_section_selector(child, target_name, target_param):
-                    changes.append(AppliedChange("deleted", rule.path, f"&{target_name}", None, rule.source))
-                else:
-                    kept.append(child)
-            doc.children = kept
-            return changes
-
-        leaf_name, leaf_param = segments[-1]
-        for parent in _resolve_sections(doc, segments[:-1], create_missing=False):
-            kept = []
-            for child in parent.children:
-                if isinstance(child, SectionNode) and _matches_section_selector(child, leaf_name, leaf_param):
-                    changes.append(AppliedChange("deleted", rule.path, f"&{leaf_name}", None, rule.source))
-                elif isinstance(child, KeyValueNode) and leaf_param is None and child.canonical_key == leaf_name:
-                    changes.append(AppliedChange("deleted", rule.path, child.value, None, rule.source))
-                else:
-                    kept.append(child)
-            parent.children = kept
-        return changes
-
-    if segments[-1][0] == "@PARAM":
-        sec_segs = segments[:-1]
-        if not sec_segs:
-            raise ValueError(f"Cannot set @PARAM at document root: '{rule.path}'")
-        for sec in _resolve_sections(doc, sec_segs, create_missing=(rule.action == "upsert")):
-            old, new_val = sec.param, (rule.value or None)
-            if old != new_val:
-                sec.param = new_val
-                changes.append(AppliedChange("param_updated", rule.path, old, new_val, rule.source))
-        return changes
-
-    if len(segments) < 2:
-        raise ValueError(
-            f"Keyword path must include at least one section (e.g. GLOBAL.PROJECT), got: '{rule.path}'"
-        )
-
-    leaf_name, leaf_param = segments[-1]
-    if leaf_param is not None:
-        raise ValueError(f"Leaf keyword cannot have '[param]' selector: '{rule.path}'")
-
-    parents = _resolve_sections(doc, segments[:-1], create_missing=(rule.action == "upsert"))
-    new_val = rule.value or ""
-
-    for parent in parents:
-        existing_kvs = parent.iter_keywords(leaf_name)
-        if existing_kvs:
-            for kv in existing_kvs:
-                if kv.value != new_val:
-                    old_val = kv.value
-                    kv.value = new_val
-                    kv.raw_body = None
-                    changes.append(AppliedChange("updated", rule.path, old_val, new_val, rule.source))
-        elif rule.action in ("set", "upsert"):
-            _insert_keyword_in_section(parent, KeyValueNode(key=leaf_name, value=new_val, raw_key=leaf_name))
-            changes.append(AppliedChange("inserted", rule.path, None, new_val, rule.source))
-    return changes
-
-
-def compose_rules(
-    config: PresetConfig,
-    detection: DetectionResult,
-    solver_override: Optional[str] = None,
-    task_override: Optional[str] = None,
-    profiles: Optional[List[str]] = None,
-    cli_overrides: Optional[List[PatchRule]] = None,
-    use_base: bool = True,
-) -> List[PatchRule]:
-    """Compose layered PatchRules in priority order: base -> solver -> task -> profiles -> CLI."""
-    rules: List[PatchRule] = []
-    if use_base:
-        rules.extend(config.get_rules("base"))
-
-    solver_key = (solver_override or detection.solver or "").strip().lower()
-    if solver_key and solver_key not in ("none", "unknown"):
-        rules.extend(config.get_rules(f"solver.{solver_key}"))
-
-    task_key = (task_override or detection.task or "").strip().lower()
-    if task_key and task_key != "none":
-        rules.extend(config.get_rules(f"task.{task_key}"))
-
-    for prof in profiles or []:
-        prof_rules = config.get_rules(f"profile.{prof.strip().lower()}")
-        if not prof_rules:
-            available = ", ".join(config.list_profiles()) or "(none)"
-            raise ValueError(f"Unknown profile '{prof}'. Available profiles: {available}")
-        rules.extend(prof_rules)
-
-    if cli_overrides:
-        rules.extend(cli_overrides)
-    return rules
-
-
-def apply_rules(doc: Document, rules: List[PatchRule]) -> List[AppliedChange]:
-    """Apply an ordered sequence of PatchRules to a Document."""
-    all_changes: List[AppliedChange] = []
-    for rule in rules:
-        all_changes.extend(apply_rule(doc, rule))
-    return all_changes
-
-
 def get_param(doc: Document, path: str) -> Optional[str]:
     """Read a keyword value (or section `@PARAM`) by dot-separated CP2K path."""
     segments = _parse_path_segments(path)
@@ -333,15 +196,78 @@ def set_param(
     *,
     create_missing: bool = False,
     update_only: bool = False,
-    source: str = "api",
+    source: str = "studio",
 ) -> List[AppliedChange]:
-    """Modify or insert a single CP2K parameter on an in-memory AST Document."""
+    """Modify or insert a single CP2K parameter (or section `@PARAM`) on an AST Document."""
     if create_missing and update_only:
         raise ValueError("create_missing and update_only cannot both be True")
-    action = "upsert" if create_missing else ("update" if update_only else "set")
-    return apply_rule(doc, PatchRule(action=action, path=path, value=value, source=source))
+
+    segments = _parse_path_segments(path)
+    changes: List[AppliedChange] = []
+
+    if segments[-1][0] == "@PARAM":
+        sec_segs = segments[:-1]
+        if not sec_segs:
+            raise ValueError(f"Cannot set @PARAM at document root: '{path}'")
+        for sec in _resolve_sections(doc, sec_segs, create_missing=create_missing):
+            old, new_val = sec.param, (value or None)
+            if old != new_val:
+                sec.param = new_val
+                changes.append(AppliedChange("param_updated", path, old, new_val, source))
+        return changes
+
+    if len(segments) < 2:
+        raise ValueError(
+            f"Keyword path must include at least one section (e.g. GLOBAL.PROJECT), got: '{path}'"
+        )
+
+    leaf_name, leaf_param = segments[-1]
+    if leaf_param is not None:
+        raise ValueError(f"Leaf keyword cannot have '[param]' selector: '{path}'")
+
+    parents = _resolve_sections(doc, segments[:-1], create_missing=create_missing)
+    new_val = value or ""
+
+    for parent in parents:
+        existing_kvs = parent.iter_keywords(leaf_name)
+        if existing_kvs:
+            for kv in existing_kvs:
+                if kv.value != new_val:
+                    old_val = kv.value
+                    kv.value = new_val
+                    kv.raw_body = None
+                    changes.append(AppliedChange("updated", path, old_val, new_val, source))
+        elif not update_only:
+            _insert_keyword_in_section(parent, KeyValueNode(key=leaf_name, value=new_val, raw_key=leaf_name))
+            changes.append(AppliedChange("inserted", path, None, new_val, source))
+    return changes
 
 
-def delete_param(doc: Document, path: str, *, source: str = "api") -> List[AppliedChange]:
+def delete_param(doc: Document, path: str, *, source: str = "studio") -> List[AppliedChange]:
     """Delete a keyword or section at `path` from an in-memory AST Document."""
-    return apply_rule(doc, PatchRule(action="delete", path=path, value=None, source=source))
+    segments = _parse_path_segments(path)
+    changes: List[AppliedChange] = []
+
+    if len(segments) == 1:
+        target_name, target_param = segments[0]
+        kept = []
+        for child in doc.children:
+            if isinstance(child, SectionNode) and _matches_section_selector(child, target_name, target_param):
+                changes.append(AppliedChange("deleted", path, f"&{target_name}", None, source))
+            else:
+                kept.append(child)
+        doc.children = kept
+        return changes
+
+    leaf_name, leaf_param = segments[-1]
+    for parent in _resolve_sections(doc, segments[:-1], create_missing=False):
+        kept = []
+        for child in parent.children:
+            if isinstance(child, SectionNode) and _matches_section_selector(child, leaf_name, leaf_param):
+                changes.append(AppliedChange("deleted", path, f"&{leaf_name}", None, source))
+            elif isinstance(child, KeyValueNode) and leaf_param is None and child.canonical_key == leaf_name:
+                changes.append(AppliedChange("deleted", path, child.value, None, source))
+            else:
+                kept.append(child)
+        parent.children = kept
+    return changes
